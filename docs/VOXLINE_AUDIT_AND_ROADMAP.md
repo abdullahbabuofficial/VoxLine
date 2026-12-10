@@ -123,13 +123,13 @@ Category: BROKEN / MISSING / MISMATCH / INSECURE / IMPROVEMENT.
 Ordered so each phase unblocks the next. Phases 0–2 are the path to "professional and delivering the headline feature."
 
 ### Phase 0 — Make it build & run (unblock everything)
-- [ ] Pin toolchain to verified stable releases: AGP, Kotlin, Gradle wrapper, Compose BOM (remove AGP-9-only `compileSdk{}` DSL → classic `compileSdk = 36`). [C5]
-- [ ] Add and apply `org.jetbrains.kotlin.android`. [C5]
-- [ ] Use default AGP debug signing (or generate + document `debug.keystore`). [C5]
-- [ ] Provide/wire `google-services.json` handling for local + CI (keep gitignored). [C5/M18]
-- [ ] Rename package from `com.example.*` to a real reverse-domain; set a clean `applicationId`. [M17]
-- [ ] Add a README and a CI workflow (`assembleDebug`, unit tests, lint). [M18]
-- [ ] Prune unused version-catalog entries and the unused Gemini capability/env. [M18]
+- [x] Toolchain verified against stable releases. **Correction to the audit:** as of the build date (Dec 2026) AGP 9.1.1 / Kotlin 2.4.21 / Gradle 9.3.1 are real, current releases, and the `compileSdk { release(36){minorApiLevel=1} }` DSL is valid — they resolve and compile. Retained intentionally (SDK platform `android-36.1` is what is installed). [C5]
+- [x] `org.jetbrains.kotlin.android` — found **unnecessary** under AGP 9 + the Kotlin Compose plugin; Kotlin sources compile without it. No change needed. [C5]
+- [x] Use default AGP debug signing — removed the AI-Studio `debugConfig`/required `debug.keystore`; debug now uses AGP's auto-managed keystore. Release signing is env-var driven and falls back to debug signing when absent, so clean checkouts still assemble. [C5]
+- [x] `google-services.json` handling — `R.string.default_web_client_id` is now resolved at **runtime** (`getIdentifier`) so the module compiles with no secret; google-services plugin left on `WARN`; file git-ignored; CI provisions it from a secret when present; documented in `DEPLOYMENT_CHECKLIST.md`. [C5/M18]
+- [x] Renamed package `com.example.*` → **`com.voxline.app`** across all 24 sources; `applicationId` `com.aistudio.voxline.k7m9xp` → **`com.voxline.app`**. [M17]
+- [x] Added `README.md` and `.github/workflows/android.yml` (assembleDebug + unit tests + lint). [M18]
+- [x] Removed the unused `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` from `metadata.json`. Version-catalog entries retained deliberately (okhttp/retrofit/room/camera are consumed by later phases). [M18]
 
 ### Phase 1 — Make the in-app walkie-talkie actually correct
 - [ ] Fix PTT stale-permission capture — `rememberUpdatedState` for `onPress`/`onRelease`. [H1]
@@ -198,3 +198,15 @@ Peer B (app closed / locked)  ──▶ FirebaseMessagingService.onMessageReceiv
 ```
 
 FCM is the **wake trigger**; the foreground service is what keeps audio flowing with the screen off; a real media transport is what makes it *real-time*. All three are required — none exist today.
+
+---
+
+## 6. Verification Logs
+
+Environment: JDK 17 (Temurin), Android SDK platforms 34/35/36.1, build-tools 34/36, Gradle 9.3.1 (wrapper), AGP 9.1.1, Kotlin 2.4.21. No emulator/physical device and no `google-services.json` available in this environment — on-device and FCM/Firebase-backed behavior is listed in `DEPLOYMENT_CHECKLIST.md`.
+
+### Phase 0 Verification Log
+- `./gradlew :app:assembleDebug` → **BUILD SUCCESSFUL** (debug APK produced; only non-fatal Kotlin warnings remain).
+- `./gradlew :app:testDebugUnitTest` → **BUILD SUCCESSFUL**, 4 tests pass (fixed Robolectric SDK pin: `robolectric.properties` `sdk=34`, example test `@Config(sdk=[34])`).
+- `./gradlew :app:lintDebug` → **BUILD SUCCESSFUL** (no fatal lint errors).
+- Root-cause correction: the only real compile blocker was `R.string.default_web_client_id` (needs `google-services.json`); the audit's other "won't build" causes (toolchain versions, `compileSdk` DSL, missing Kotlin plugin) did not actually block the build in this environment.
