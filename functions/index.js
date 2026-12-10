@@ -15,8 +15,9 @@
  */
 
 const { onDocumentUpdated } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, Timestamp, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const logger = require("firebase-functions/logger");
 
@@ -24,6 +25,12 @@ initializeApp();
 
 const DATABASE_ID = "ai-studio-android-c38c6f37-d3f5-4f4e-8dc0-885fedde5287";
 const OPEN_FREQUENCY_MHZ = "462.5625";
+const OPEN_CHANNEL_ID = "open-4625625";
+const REGION = "us-central1";
+
+// Data-hygiene tunables (P3).
+const STALE_PRESENCE_MS = 90 * 1000;        // mark operators OFFLINE after ~3 missed heartbeats (H8)
+const TRANSMISSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // delete transmissions + chunks after 7 days (H15)
 
 exports.onFloorActive = onDocumentUpdated(
   {
@@ -96,5 +103,90 @@ exports.onFloorActive = onDocumentUpdated(
     if (stale.length > 0) {
       logger.info(`Clearing ${stale.length} stale FCM token(s).`);
     }
+  }
+);
+
+/**
+ * Post-finalize chunk cleanup (H15). When a transmission flips to COMPLETED, its streamed audio
+ * chunks have served their purpose (live listeners already played them; replay uses the preview on
+ * the transmission doc), so delete the chunks subcollection to stop unbounded growth.
+ */
+exports.onTransmissionCompleted = onDocumentUpdated(
+  {
+    document: "channels/{channelId}/transmissions/{txId}",
+    database: DATABASE_ID,
+    region: REGION,
+  },
+  async (event) => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (!after) return;
+    if (before?.status === "COMPLETED" || after.status !== "COMPLETED") return;
+
+    const { channelId, txId } = event.params;
+    const db = getFirestore(DATABASE_ID);
+    const chunks = db.collection(
+      `channels/${channelId}/transmissions/${txId}/chunks`
+    );
+    const deleted = await db.recursiveDelete(chunks);
+    logger.info(`Transmission ${txId} completed; cleared chunks.`, { deleted: deleted ?? "n/a" });
+  }
+);
+
+/**
+ * Presence expiry (H8). Flip operators whose heartbeat has lapsed to OFFLINE so the roster does
+ * not show ghosts. Runs every 5 minutes. The client also filters stale/offline operators live, so
+ * this is the server-side authority, not the only line of defense.
+ */
+exports.expireStalePresence = onSchedule(
+  { schedule: "every 5 minutes", region: REGION },
+  async () => {
+    const db = getFirestore(DATABASE_ID);
+    const cutoff = Timestamp.fromMillis(Date.now() - STALE_PRESENCE_MS);
+    const snap = await db
+      .collection("operators")
+      .where("activeChannel", "==", OPEN_FREQUENCY_MHZ)
+      .where("lastSeenAt", "<", cutoff)
+      .get();
+
+    let flipped = 0;
+    let batch = db.batch();
+    let n = 0;
+    for (const doc of snap.docs) {
+      if (doc.data().status === "OFFLINE") continue;
+      batch.update(doc.ref, { status: "OFFLINE", updatedAt: FieldValue.serverTimestamp() });
+      flipped++;
+      if (++n >= 450) {
+        await batch.commit();
+        batch = db.batch();
+        n = 0;
+      }
+    }
+    if (n > 0) await batch.commit();
+    logger.info(`Presence sweep: ${flipped} operator(s) marked OFFLINE.`);
+  }
+);
+
+/**
+ * Transmission-log TTL (H15). Delete transmissions (and any residual chunks) older than the TTL so
+ * the channel's history collection stays bounded. Runs daily.
+ */
+exports.cleanupOldTransmissions = onSchedule(
+  { schedule: "every 24 hours", region: REGION },
+  async () => {
+    const db = getFirestore(DATABASE_ID);
+    const cutoff = Timestamp.fromMillis(Date.now() - TRANSMISSION_TTL_MS);
+    const snap = await db
+      .collection(`channels/${OPEN_CHANNEL_ID}/transmissions`)
+      .where("startedAt", "<", cutoff)
+      .limit(500)
+      .get();
+
+    let removed = 0;
+    for (const doc of snap.docs) {
+      await db.recursiveDelete(doc.ref);
+      removed++;
+    }
+    logger.info(`TTL cleanup: removed ${removed} old transmission(s).`);
   }
 );

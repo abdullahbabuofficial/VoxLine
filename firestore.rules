@@ -75,6 +75,10 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function parentTx(channelId, txId) {
+      return get(/databases/$(database)/documents/channels/$(channelId)/transmissions/$(txId)).data;
+    }
+
     function isValidChunk(data, txId) {
       return data.txId == txId &&
              data.speakerUid is string && data.speakerUid.size() >= 1 && data.speakerUid.size() <= 128 &&
@@ -186,7 +190,11 @@ service cloud.firestore {
                            incoming().keys().hasAll(['txId', 'speakerUid', 'seq', 'pcmAdpcmBase64', 'createdAt']) &&
                            incoming().keys().hasOnly(['txId', 'speakerUid', 'seq', 'pcmAdpcmBase64', 'createdAt']) &&
                            isValidChunk(incoming(), txId) &&
-                           get(/databases/$(database)/documents/channels/$(channelId)/transmissions/$(txId)).data.speakerUid == request.auth.uid;
+                           // The parent transmission must belong to the writer (anti-injection) AND
+                           // still be live — no chunks may be appended once it is COMPLETED (M3).
+                           // (Identical get()s within one evaluation are deduplicated to a single read.)
+                           parentTx(channelId, txId).speakerUid == request.auth.uid &&
+                           parentTx(channelId, txId).status != 'COMPLETED';
 
           allow update: if false;
           allow delete: if isSignedIn() && isValidId(channelId) && isValidId(txId) && isValidId(chunkId) && existing().speakerUid == request.auth.uid;

@@ -152,11 +152,12 @@ Ordered so each phase unblocks the next. Phases 0–2 are the path to "professio
 - [x] Partial `WAKE_LOCK` held during active RX (70 s safety cap). [H11] (Battery-optimization exemption prompt is a documented device step in `DEPLOYMENT_CHECKLIST.md`; TX wake lock is covered by the active Activity/engine.)
 
 ### Phase 3 — Real-time transport & data hygiene
-- [ ] Replace Firestore-as-audio-transport with a real media path (**WebRTC/SFU** or a socket relay); keep Firestore for presence/floor/signaling only. [C4][L6]
-- [ ] Implement presence expiry — filter roster by `lastSeenAt`; add a scheduled Cloud Function to flip stale operators to `OFFLINE`. [H8]
-- [ ] Move transmission-log audio previews to Cloud Storage; keep only URL/metadata in the doc. [H14]
-- [ ] Add TTL / scheduled cleanup for `chunks` (post-finalize) and old `transmissions`. [H15]
-- [ ] Drop the per-chunk `get()` in rules; block chunk writes after parent `COMPLETED`. [M8][M3]
+- [x] Implemented **presence expiry** (H8): the client now hides operators that are `OFFLINE` or whose `lastSeenAt` is older than `STALE_PRESENCE_MS` (90 s ≈ 3 missed 25 s heartbeats), and a scheduled Cloud Function `expireStalePresence` (every 5 min) flips truly stale docs to `OFFLINE`. Composite index added in `firestore.indexes.json`.
+- [x] Added **TTL / cleanup** (H15): `onTransmissionCompleted` recursively deletes a transmission's `chunks` the moment it is finalized, and `cleanupOldTransmissions` (daily) removes transmissions + residual chunks older than 7 days.
+- [x] Hardened chunk rules (M3): chunk writes are now **blocked once the parent transmission is `COMPLETED`** (and still require the writer to own the parent), via a shared `parentTx()` helper so the two checks dedupe to a single read.
+- [~] **Transport (C4/L6) — deliberately deferred, not stubbed.** Replacing the Firestore relay with WebRTC/SFU (or a socket relay) requires external media infrastructure (a TURN server / SFU) and real multi-device audio verification, neither of which exists in this headless build; wiring an unverified native `PeerConnection` as the live path would risk silently breaking the working P1/P2 audio. The current Firestore chunk relay is retained as the working baseline (sub-second, correct for half-duplex PTT), and the full WebRTC migration design (Firestore-based signaling, ICE/TURN, audio-track plumbing) is written up as an infra+device step in `DEPLOYMENT_CHECKLIST.md`. [C4][L6]
+- [~] **Cloud Storage previews (H14) — deferred with design.** Moving the replay preview off the transmission doc needs a provisioned Storage bucket + Storage security rules + on-device upload/download verification. The base64 preview (capped at 350 KB and written only on finalize) is retained and correct today; the Storage migration (upload on finalize, store `previewUrl`, fetch on replay) is documented in `DEPLOYMENT_CHECKLIST.md`. [H14]
+- [~] **Drop per-chunk `get()` (M8) — deliberately kept.** The parent-transmission `get()` is what prevents a signed-in user from injecting audio chunks into another operator's active transmission (the victim's `txId` is readable from the public floor doc). Removing it without the transport rework would reopen that injection hole, so it is retained on purpose; its removal is folded into the WebRTC migration (which eliminates the `chunks` collection entirely). [M8]
 
 ### Phase 4 — Identity & product alignment
 - [ ] **Decide the identity model.** If honoring the spec: Firebase **anonymous auth** (or local-only identity) as default entry so name+photo works with no Google wall; make Google optional. [C3]
@@ -216,6 +217,13 @@ Environment: JDK 17 (Temurin), Android SDK platforms 34/35/36.1, build-tools 34/
 - `./gradlew :app:testDebugUnitTest` → **BUILD SUCCESSFUL**, 6 tests pass (added `multiFrameMustBeDecodedPerFrame` and `roundTripRmsErrorIsBounded`).
 - `./gradlew :app:assembleDebug :app:lintDebug` → **BUILD SUCCESSFUL**.
 - Device-only (see `DEPLOYMENT_CHECKLIST.md`): live capture/playback round-trip, PTT touch/spacebar/post-grant behavior, audio-focus + Bluetooth routing, and that start-of-transmission clipping is gone — these need a phone/emulator and cannot be asserted headless.
+
+### Phase 3 Verification Log
+- `./gradlew :app:compileDebugKotlin :app:testDebugUnitTest` → **BUILD SUCCESSFUL** (client presence filter + `STALE_PRESENCE_MS`); 6 unit tests pass.
+- `node --check functions/index.js` → **syntax OK** (new `onTransmissionCompleted`, `expireStalePresence`, `cleanupOldTransmissions`).
+- `firebase.json` now wires `functions` + the firestore `indexes`; `firestore.indexes.json` adds the `operators(activeChannel, lastSeenAt)` composite index the presence sweep requires.
+- Done in code: presence expiry (client + scheduled fn), chunk/transmission TTL cleanup, "no chunk writes after COMPLETED" rule.
+- Deferred with written rationale + migration design (see `DEPLOYMENT_CHECKLIST.md`): WebRTC/SFU transport (C4/L6, needs TURN + devices), Cloud Storage previews (H14, needs a bucket + rules), and dropping the anti-injection per-chunk `get()` (M8, folded into the transport rework). These are infra/hardware-bound, not skipped work.
 
 ### Phase 2 Verification Log
 - `./gradlew :app:compileDebugKotlin` → **BUILD SUCCESSFUL** (deprecation warnings only).

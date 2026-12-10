@@ -13,6 +13,12 @@ object VoxLineConstants {
   const val STALE_FLOOR_LEASE_MS = 60_000L
   const val MAX_CALL_SIGN_LEN = 24
   const val MIN_CALL_SIGN_LEN = 2
+
+  /**
+   * An operator whose `lastSeenAt` is older than this is treated as a ghost and hidden from the
+   * roster (H8). The heartbeat refreshes `lastSeenAt` every 25 s, so this allows ~3 missed beats.
+   */
+  const val STALE_PRESENCE_MS = 90_000L
 }
 
 enum class OperatorStatus {

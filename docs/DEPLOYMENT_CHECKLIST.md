@@ -54,3 +54,32 @@ final step is recorded here, per phase.
 
 - [ ] `minify`/`shrinkResources` release build with correct ProGuard keep rules.
 - [ ] Store listing, privacy policy (mic + account data), screenshots, adaptive icon review.
+
+## Cloud Functions deploy (Phases 2–3)
+
+The background/locked wake and the data-hygiene jobs live in `functions/`.
+
+- [ ] `cd functions && npm install`
+- [ ] Deploy: `firebase deploy --only functions,firestore:indexes,firestore:rules` (uses the named database in `firebase.json`).
+- [ ] Confirm functions appear: `onFloorActive` (FCM wake), `onTransmissionCompleted` (chunk cleanup), `expireStalePresence` (every 5 min), `cleanupOldTransmissions` (daily).
+- [ ] The presence sweep needs the `operators(activeChannel ASC, lastSeenAt ASC)` composite index — deployed from `firestore.indexes.json`; verify it is **Enabled** in the console before relying on the sweep.
+- [ ] Blaze (pay-as-you-go) billing is required for scheduled functions and outbound FCM.
+
+## Phase 3 deferred migrations (infra + device required)
+
+### Real-time transport — WebRTC/SFU (C4/L6)
+The app currently relays audio as base64 ADPCM chunk docs in Firestore (sub-second, correct for half-duplex PTT). To reach true low-latency media:
+
+1. Add a WebRTC client (e.g. `io.getstream:stream-webrtc-android`) and a TURN/STUN config (TURN is mandatory for cellular/NAT; stand up `coturn` or a managed TURN).
+2. Reuse Firestore **only for signaling**: a `channels/{id}/signals` subcollection carrying SDP offer/answer + ICE candidates (short-lived; add a TTL cleanup like the chunk one).
+3. Because the model is one-speaker-to-many, prefer an **SFU** (e.g. LiveKit/mediasoup/Janus) over a mesh: the speaker publishes one up-stream, the SFU fans out. The foreground `VoxLineRadioService` becomes the subscriber that plays the remote track through `AudioTrack`.
+4. Delete the `chunks` collection + its rules once media no longer flows through Firestore (this also retires the per-chunk `get()`, M8).
+5. Verify end-to-end latency, reconnect, and background/locked playback on **two real devices** on different networks.
+
+### Cloud Storage previews (H14)
+Move the replay preview off the transmission doc:
+
+1. Provision a Storage bucket; add Storage security rules mirroring the Firestore ownership model (only the speaker may write `transmissions/{txId}.bin`; any signed-in operator may read).
+2. On finalize, upload the framed preview bytes to Storage and store a `previewUrl` (+ size/codec) on the transmission doc instead of `audioPreviewBase64`.
+3. On replay, stream from `previewUrl`. Add a Storage lifecycle rule (or extend `cleanupOldTransmissions`) to delete preview objects with their transmissions.
+4. Verify upload/download + replay on a real device.

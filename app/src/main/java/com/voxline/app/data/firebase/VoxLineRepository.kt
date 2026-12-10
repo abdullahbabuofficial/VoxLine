@@ -72,8 +72,16 @@ class VoxLineRepository(
         .whereEqualTo("activeChannel", VoxLineConstants.OPEN_FREQUENCY_MHZ)
         .snapshots()
         .map { snapshot ->
+          val nowMs = System.currentTimeMillis()
           snapshot
             .toObjects(OperatorPresence::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            // Presence expiry (H8): hide ghost operators whose heartbeat has lapsed and anyone
+            // explicitly OFFLINE. The scheduled Cloud Function flips truly stale docs to OFFLINE;
+            // this client filter makes the roster correct immediately without waiting for it.
+            .filter { op ->
+              op.status != OperatorStatus.OFFLINE.name &&
+                op.lastSeenAt?.let { nowMs - it.toDate().time <= VoxLineConstants.STALE_PRESENCE_MS } ?: false
+            }
             .sortedByDescending { it.lastSeenAt ?: Timestamp(0, 0) }
         }
         .catch { error ->
