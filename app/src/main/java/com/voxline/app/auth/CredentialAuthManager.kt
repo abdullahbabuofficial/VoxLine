@@ -25,6 +25,20 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/**
+ * Generates a fresh, high-entropy nonce for a single Google sign-in request (L2). The raw value is
+ * random per request; we pass its SHA-256 hash to the credential request, and Google echoes it back
+ * inside the signed ID token, which lets the verifier reject replayed/injected tokens.
+ */
+private fun generateSignInNonce(): String {
+  val bytes = ByteArray(32)
+  SecureRandom().nextBytes(bytes)
+  val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+  return digest.joinToString("") { "%02x".format(it) }
+}
 
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
   val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -73,6 +87,7 @@ fun attemptAutoSignIn(
     .setFilterByAuthorizedAccounts(true)
     .setServerClientId(clientId)
     .setAutoSelectEnabled(true)
+    .setNonce(generateSignInNonce())
     .build()
   val request = GetCredentialRequest.Builder().addCredentialOption(googleIdOption).build()
   scope.launch {
@@ -91,6 +106,34 @@ fun attemptAutoSignIn(
   }
 }
 
+/**
+ * Enters the radio net with Firebase **anonymous auth** (C3). This honors the product spec — a
+ * call sign + photo with no Google wall — and still yields a stable `uid` that satisfies the
+ * Firestore rules. Google sign-in remains available as an optional, stronger identity; a later
+ * build can `linkWithCredential` an anonymous account to Google without losing the uid.
+ *
+ * Requires the Anonymous provider to be enabled in the Firebase console (documented deploy step).
+ */
+fun signInAnonymously(
+  onAuthSuccess: () -> Unit,
+  onAuthError: (String) -> Unit,
+  scope: CoroutineScope,
+) {
+  if (Firebase.auth.currentUser != null) {
+    onAuthSuccess()
+    return
+  }
+  scope.launch {
+    try {
+      Firebase.auth.signInAnonymously().await()
+      onAuthSuccess()
+    } catch (e: Exception) {
+      Log.e("Auth", "Anonymous sign-in failed", e)
+      onAuthError(e.localizedMessage ?: "Could not enter the net")
+    }
+  }
+}
+
 fun onGoogleSignInClicked(
   context: Context,
   credentialManager: CredentialManager,
@@ -103,7 +146,9 @@ fun onGoogleSignInClicked(
     onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
     return
   }
-  val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+  val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId)
+    .setNonce(generateSignInNonce())
+    .build()
   val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
   scope.launch {
     try {

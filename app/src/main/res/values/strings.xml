@@ -4,8 +4,11 @@
     <string name="open_frequency_mhz">462.5625 MHz</string>
     <string name="open_frequency_label">OPEN FREQUENCY · CH 01</string>
     <string name="sign_in_headline">TACTICAL VOICE LINK</string>
-    <string name="sign_in_subheadline">Sign in with Google to enter the live open frequency with real-time presence, half-duplex floor lock, and operator sync.</string>
+    <string name="sign_in_subheadline">Pick a call sign and enter the live open frequency — real-time presence, half-duplex floor lock, and operator sync. No account required.</string>
     <string name="sign_in_google_cta">Sign in with Google</string>
+    <string name="enter_anonymous_cta">Enter the net</string>
+    <string name="sign_in_google_optional">Or sign in with Google (optional)</string>
+    <string name="entering_net">ENTERING…</string>
     <string name="onboarding_title">OPERATOR CHECK-IN</string>
     <string name="onboarding_subtitle">Set your call sign and portrait to enter the shared open frequency.</string>
     <string name="call_sign_label">CALL SIGN</string>

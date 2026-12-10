@@ -83,3 +83,9 @@ Move the replay preview off the transmission doc:
 2. On finalize, upload the framed preview bytes to Storage and store a `previewUrl` (+ size/codec) on the transmission doc instead of `audioPreviewBase64`.
 3. On replay, stream from `previewUrl`. Add a Storage lifecycle rule (or extend `cleanupOldTransmissions`) to delete preview objects with their transmissions.
 4. Verify upload/download + replay on a real device.
+
+## Auth providers (Phase 4)
+
+- [ ] In Firebase Console → Authentication → Sign-in method, **enable the Anonymous provider** — this backs the default "Enter the net" entry path (C3).
+- [ ] Keep Google enabled (optional sign-in). The client now sends a per-request nonce; no extra config needed.
+- [ ] (Optional, future) Offer "link to Google" from an anonymous session via `linkWithCredential` to upgrade identity without losing the uid.

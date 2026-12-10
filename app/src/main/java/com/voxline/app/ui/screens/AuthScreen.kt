@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +53,7 @@ import androidx.credentials.CredentialManager
 import com.voxline.app.R
 import com.voxline.app.auth.attemptAutoSignIn
 import com.voxline.app.auth.onGoogleSignInClicked
+import com.voxline.app.auth.signInAnonymously
 import com.voxline.app.ui.theme.MonoReadoutMedium
 import com.voxline.app.ui.theme.VoxLineTokens
 
@@ -178,13 +180,12 @@ fun AuthScreen(
 
           Spacer(modifier = Modifier.height(20.dp))
 
+          // Primary entry: anonymous — a call sign + photo with no Google wall (C3).
           Button(
             onClick = {
               authError = null
               isSigningIn = true
-              onGoogleSignInClicked(
-                context = context,
-                credentialManager = credentialManager,
+              signInAnonymously(
                 onAuthSuccess = {
                   isSigningIn = false
                   onAuthSuccess()
@@ -194,16 +195,13 @@ fun AuthScreen(
                   authError = msg
                 },
                 scope = scope,
-                onAuthCancelled = {
-                  isSigningIn = false
-                },
               )
             },
             enabled = !isSigningIn && !isCheckingAutoSignIn,
             modifier = Modifier
               .fillMaxWidth()
               .height(54.dp)
-              .testTag("google_sign_in_button"),
+              .testTag("enter_net_button"),
             shape = MaterialTheme.shapes.small,
             colors = ButtonDefaults.buttonColors(
               containerColor = palette.txOrange,
@@ -220,21 +218,62 @@ fun AuthScreen(
               )
               Spacer(modifier = Modifier.width(10.dp))
               Text(
-                text = if (isCheckingAutoSignIn) "VERIFYING LINK..." else "CONNECTING...",
+                text = if (isCheckingAutoSignIn) "VERIFYING LINK..." else stringResource(R.string.entering_net),
                 style = MaterialTheme.typography.labelLarge,
               )
             } else {
               Icon(
-                imageVector = Icons.Rounded.Lock,
+                imageVector = Icons.Rounded.Radio,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
               )
               Spacer(modifier = Modifier.width(10.dp))
               Text(
-                text = stringResource(R.string.sign_in_google_cta).uppercase(),
+                text = stringResource(R.string.enter_anonymous_cta).uppercase(),
                 style = MaterialTheme.typography.labelLarge,
               )
             }
+          }
+
+          Spacer(modifier = Modifier.height(6.dp))
+
+          // Optional stronger identity: Google sign-in.
+          TextButton(
+            onClick = {
+              authError = null
+              isSigningIn = true
+              onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                  isSigningIn = false
+                  onAuthSuccess()
+                },
+                onAuthError = { msg ->
+                  isSigningIn = false
+                  authError = msg
+                },
+                scope = scope,
+                onAuthCancelled = { isSigningIn = false },
+              )
+            },
+            enabled = !isSigningIn && !isCheckingAutoSignIn,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("google_sign_in_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Lock,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+              tint = palette.textSecondary,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = stringResource(R.string.sign_in_google_optional),
+              style = MaterialTheme.typography.labelLarge,
+              color = palette.textSecondary,
+            )
           }
 
           if (authError != null) {

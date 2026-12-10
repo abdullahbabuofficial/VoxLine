@@ -330,15 +330,13 @@ class VoxLineViewModel(
     viewModelScope.launch {
       _isSubmittingProfile.value = true
       _actionError.value = null
-      repository.ensureChannelInitialized()
-      val result = repository.upsertOperatorProfile(trimmed, photoBase64, OperatorStatus.STANDBY)
-      if (result.isSuccess) {
-        prefsRepository.saveOperatorDraft(currentUserId, trimmed, photoBase64, onboarded = true)
-        onSuccess()
-      } else {
-        _actionError.value = result.exceptionOrNull()?.localizedMessage ?: "Could not save operator profile."
-      }
+      // Persist the draft LOCALLY FIRST (H10): onboarding completes instantly and works fully
+      // offline. Saving an onboarded draft triggers the operatorDraft collector in init{}, which
+      // reconciles the profile to Firestore (ensureChannelInitialized + upsert) in the background
+      // and retries on every launch — so a dropped network never blocks entry to the net.
+      prefsRepository.saveOperatorDraft(currentUserId, trimmed, photoBase64, onboarded = true)
       _isSubmittingProfile.value = false
+      onSuccess()
     }
   }
 

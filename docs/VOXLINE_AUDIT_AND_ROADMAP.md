@@ -160,12 +160,12 @@ Ordered so each phase unblocks the next. Phases 0–2 are the path to "professio
 - [~] **Drop per-chunk `get()` (M8) — deliberately kept.** The parent-transmission `get()` is what prevents a signed-in user from injecting audio chunks into another operator's active transmission (the victim's `txId` is readable from the public floor doc). Removing it without the transport rework would reopen that injection hole, so it is retained on purpose; its removal is folded into the WebRTC migration (which eliminates the `chunks` collection entirely). [M8]
 
 ### Phase 4 — Identity & product alignment
-- [ ] **Decide the identity model.** If honoring the spec: Firebase **anonymous auth** (or local-only identity) as default entry so name+photo works with no Google wall; make Google optional. [C3]
-- [ ] Persist the local onboarding draft **first**, then reconcile to Firestore in the background (fixes offline hang). [H10]
-- [ ] Resolve the "photo required" decision and gate `isValid` accordingly. [M15]
-- [ ] Add real `allowBackup` exclude rules (Firebase auth + DataStore) or set `allowBackup=false`. [H9]
-- [ ] Add a per-request nonce to Google sign-in. [L2]
-- [ ] **Rewrite or delete** `implementation_plan_9ce39389.md` to describe the real native/Firebase architecture. [H16]
+- [x] **Identity model decided & implemented** (C3): **anonymous auth is the default entry** ("Enter the net" — call sign + photo, no Google wall), with Google sign-in kept as an optional, stronger identity (`signInAnonymously` helper; `AuthScreen` primary CTA anonymous, Google demoted to a secondary text button). Anonymous uids satisfy the existing Firestore rules. (Requires enabling the Anonymous provider in Firebase — documented.)
+- [x] **Offline hang fixed** (H10): `submitOperatorProfile` now persists the local onboarded draft **first** and returns immediately; the existing `operatorDraft` collector reconciles the profile to Firestore in the background and retries on every launch. Onboarding no longer blocks on the network.
+- [x] **Photo decision resolved** (M15): photo is **optional** — `sanitizePhoto` accepts blank, `isValidOperator`/`isValidImageOrEmpty` allow an empty image, and onboarding validates only the call sign. The call sign is the identity; the sub-headline now says "No account required."
+- [x] **Backup hardened** (H9): `backup_rules.xml` (API <31) and `data_extraction_rules.xml` (API 31+, cloud-backup **and** device-transfer) now exclude the Firebase Auth token store and the `datastore/` directory, so sign-in tokens and the local identity/photo/settings are not silently restored onto another device/account.
+- [x] **Per-request nonce** (L2): both `GetGoogleIdOption` and `GetSignInWithGoogleOption` now set a fresh SHA-256 nonce (`generateSignInNonce`) per request, hardening against ID-token replay/injection.
+- [x] **Misleading design doc corrected** (H16): `public/assets/aistudio/implementation_plan_9ce39389.md` no longer describes a PWA/Express/WebSocket/React app; it now states the real native-Android/Firebase architecture and points to `README.md`, the roadmap, and the deployment checklist.
 
 ### Phase 5 — Professional polish & store readiness
 - [ ] Real tests: codec round-trip fidelity (RMS bound), floor-control transaction, prefs, repository; wire `firestore.test.js` into CI with an emulator. [H13][M7]
@@ -224,6 +224,11 @@ Environment: JDK 17 (Temurin), Android SDK platforms 34/35/36.1, build-tools 34/
 - `firebase.json` now wires `functions` + the firestore `indexes`; `firestore.indexes.json` adds the `operators(activeChannel, lastSeenAt)` composite index the presence sweep requires.
 - Done in code: presence expiry (client + scheduled fn), chunk/transmission TTL cleanup, "no chunk writes after COMPLETED" rule.
 - Deferred with written rationale + migration design (see `DEPLOYMENT_CHECKLIST.md`): WebRTC/SFU transport (C4/L6, needs TURN + devices), Cloud Storage previews (H14, needs a bucket + rules), and dropping the anti-injection per-chunk `get()` (M8, folded into the transport rework). These are infra/hardware-bound, not skipped work.
+
+### Phase 4 Verification Log
+- `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` → **BUILD SUCCESSFUL**; 6 unit tests pass; no fatal lint.
+- Changed: `signInAnonymously` + nonce in `CredentialAuthManager`; `AuthScreen` anonymous-first CTA; `submitOperatorProfile` saves draft-first; backup/extraction XML exclusions; corrected `implementation_plan_9ce39389.md`.
+- Deploy note (in `DEPLOYMENT_CHECKLIST.md`): enable the **Anonymous** sign-in provider in Firebase Auth for the default entry path to work on device.
 
 ### Phase 2 Verification Log
 - `./gradlew :app:compileDebugKotlin` → **BUILD SUCCESSFUL** (deprecation warnings only).
