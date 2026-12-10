@@ -89,3 +89,12 @@ Move the replay preview off the transmission doc:
 - [ ] In Firebase Console → Authentication → Sign-in method, **enable the Anonymous provider** — this backs the default "Enter the net" entry path (C3).
 - [ ] Keep Google enabled (optional sign-in). The client now sends a per-request nonce; no extra config needed.
 - [ ] (Optional, future) Offer "link to Google" from an anonymous session via `linkWithCredential` to upgrade identity without losing the uid.
+
+## Phase 5 remaining polish (device/visual-verifiable)
+
+- [ ] i18n: sweep any remaining hardcoded Compose strings into `strings.xml`; verify an RTL locale (M9).
+- [ ] Decode avatar base64 off the main thread (e.g. in a `remember`/`LaunchedEffect` on `Dispatchers.Default`) (M12).
+- [ ] Expanded-window empty-roster state; add a share deep link + a `VIEW` intent-filter to join the frequency (M14/L5).
+- [ ] Camera: guard `launch()` when no camera app resolves; apply `androidx.exifinterface` orientation (incl. transpose/transverse); delete temp capture files; cap avatars at 256 px (L1/L3).
+- [ ] Optional: ship a light theme and re-check contrast in both themes (M13).
+- [ ] Run the Firestore rules tests locally once: `npm install && npm run test:rules` (needs Java for the emulator).

@@ -57,8 +57,18 @@ service cloud.firestore {
              data.floorStartedAt is timestamp && data.floorStartedAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time &&
              (
-               (data.floorStatus == 'IDLE' && data.speakerUid == '' && data.activeTransmissionId == '') ||
-               (data.floorStatus == 'ACTIVE' && data.speakerUid == request.auth.uid && data.speakerName.size() >= 2 && isValidId(data.activeTransmissionId))
+               // IDLE must carry no speaker identity at all (L8).
+               (data.floorStatus == 'IDLE' &&
+                data.speakerUid == '' && data.speakerName == '' && data.speakerPhoto == '' &&
+                data.activeTransmissionId == '') ||
+               // ACTIVE: the speaker is the writer, and the published name/photo must match the
+               // writer's own operator doc — no impersonation of another operator's identity (M1).
+               (data.floorStatus == 'ACTIVE' &&
+                data.speakerUid == request.auth.uid &&
+                data.speakerName.size() >= 2 &&
+                isValidId(data.activeTransmissionId) &&
+                data.speakerName == selfOperator().callSign &&
+                data.speakerPhoto == selfOperator().photoBase64)
              );
     }
 
@@ -77,6 +87,12 @@ service cloud.firestore {
 
     function parentTx(channelId, txId) {
       return get(/databases/$(database)/documents/channels/$(channelId)/transmissions/$(txId)).data;
+    }
+
+    // The writer's own operator doc — used to stop a speaker from claiming the floor under a
+    // forged call sign / photo (M1).
+    function selfOperator() {
+      return get(/databases/$(database)/documents/operators/$(request.auth.uid)).data;
     }
 
     function isValidChunk(data, txId) {

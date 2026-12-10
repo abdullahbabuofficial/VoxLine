@@ -57,8 +57,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -328,11 +331,21 @@ fun TacticalPttActuator(
   }
 
   val pttDesc = stringResource(R.string.cd_ptt_button)
+  val pttState = when {
+    isTransmitting -> stringResource(R.string.ptt_state_transmitting)
+    isReceiving -> stringResource(R.string.ptt_state_receiving)
+    isBusy -> stringResource(R.string.ptt_state_busy)
+    else -> stringResource(R.string.ptt_state_idle)
+  }
 
   Box(
     modifier = modifier
       .size(diameter + 36.dp)
-      .semantics { contentDescription = pttDesc }
+      .semantics {
+        contentDescription = pttDesc
+        role = Role.Button
+        stateDescription = pttState
+      }
       .testTag("ptt_actuator_button")
       .pointerInput(Unit) {
         awaitEachGesture {

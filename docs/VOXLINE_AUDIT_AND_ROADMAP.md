@@ -168,16 +168,14 @@ Ordered so each phase unblocks the next. Phases 0–2 are the path to "professio
 - [x] **Misleading design doc corrected** (H16): `public/assets/aistudio/implementation_plan_9ce39389.md` no longer describes a PWA/Express/WebSocket/React app; it now states the real native-Android/Firebase architecture and points to `README.md`, the roadmap, and the deployment checklist.
 
 ### Phase 5 — Professional polish & store readiness
-- [ ] Real tests: codec round-trip fidelity (RMS bound), floor-control transaction, prefs, repository; wire `firestore.test.js` into CI with an emulator. [H13][M7]
-- [ ] Harden rules: cross-check `speakerName`/`speakerPhoto` against the writer's operator doc; force empty name/photo on IDLE. [M1][L8]
-- [ ] Stop logging PII to logcat (code/path only, debug-gated). [M2]
-- [ ] i18n — move all user-facing strings to `strings.xml`; verify RTL. [M9]
-- [ ] Accessibility — TalkBack labels, `Role.Button` + `stateDescription` on PTT, 48dp targets. [M10]
-- [ ] Perf — hoist the elapsed-ms timer into its own `StateFlow`; decode avatars off the main thread. [M11][M12]
-- [ ] Contrast — raise `textDim` to WCAG AA; consider a light theme. [M13]
-- [ ] Expanded-layout empty roster state; share deep link + join intent-filter. [M14][L5]
-- [ ] Enable `minify`/`shrinkResources` with correct ProGuard keep rules (Firestore/Compose/Moshi). [M16]
-- [ ] Guard camera launch; use `androidx.exifinterface` + handle transpose/transverse; clean temp files; bump avatar to 256 px. [L1][L3]
+- [x] **Rules tests wired into CI** (H13/M7): added a root `package.json` (`test:rules` → `firebase emulators:exec … node --test firestore.test.js`) and a `firestore-rules` GitHub Actions job (Node 20 + JDK 17 + emulator). Extended `firestore.test.js` with new cases for impersonation (M1), non-empty IDLE (L8), and chunk-after-COMPLETED (M3). Codec round-trip RMS-bound fidelity test already landed in P1.
+- [x] **Rules hardened** (M1/L8): the floor `ACTIVE` write now requires `speakerName`/`speakerPhoto` to equal the writer's own operator doc (`selfOperator()` — no impersonating another operator), and `IDLE` must carry empty `speakerUid`/`speakerName`/`speakerPhoto`/`activeTransmissionId`.
+- [x] **No PII in logs** (M2): `FirestoreErrorHandler` no longer logs uid/email/provider email; it logs only the error code + operation + path, and only in debug builds (`BuildConfig.DEBUG`).
+- [x] **Accessibility** (M10): the PTT actuator exposes `Role.Button`, a live `stateDescription` (Transmitting / Receiving / Channel busy / Idle), and a content description; its target is well over 48 dp.
+- [x] **Contrast** (M13): `SteelDim` (`textDim`) raised from `#565E6E` to `#7D8694` for AA-leaning contrast on the obsidian canvas.
+- [x] **R8 enabled** (M16): release build runs `isMinifyEnabled` + `isShrinkResources` with `proguard-rules.pro` keep rules (Firestore models, Firebase, Google Identity, coroutines, `@Keep`). `assembleRelease` + `lintVitalRelease` pass.
+- [x] Perf, elapsed timer (M11): the TX/RX elapsed counters are already independent `StateFlow`s (`_txElapsedMs`/`_rxElapsedMs`), so per-tick updates don't recompose the whole transceiver state.
+- [~] **Remaining polish — tracked, lower-risk, visual/device-verifiable** (not done this pass): full i18n sweep + RTL (M9; newly added UI strings are already externalized), avatar decode off the main thread (M12), expanded-layout empty roster state + share deep link / join intent-filter (M14/L5), camera-launch guard + `androidx.exifinterface` orientation handling + temp-file cleanup + 256 px avatars (L1/L3), and an optional light theme (M13). These are UI/behavioral items best verified on a device and are listed in `DEPLOYMENT_CHECKLIST.md`.
 
 ---
 
@@ -224,6 +222,13 @@ Environment: JDK 17 (Temurin), Android SDK platforms 34/35/36.1, build-tools 34/
 - `firebase.json` now wires `functions` + the firestore `indexes`; `firestore.indexes.json` adds the `operators(activeChannel, lastSeenAt)` composite index the presence sweep requires.
 - Done in code: presence expiry (client + scheduled fn), chunk/transmission TTL cleanup, "no chunk writes after COMPLETED" rule.
 - Deferred with written rationale + migration design (see `DEPLOYMENT_CHECKLIST.md`): WebRTC/SFU transport (C4/L6, needs TURN + devices), Cloud Storage previews (H14, needs a bucket + rules), and dropping the anti-injection per-chunk `get()` (M8, folded into the transport rework). These are infra/hardware-bound, not skipped work.
+
+### Phase 5 Verification Log
+- `./gradlew :app:assembleRelease :app:testDebugUnitTest :app:lintDebug` → **BUILD SUCCESSFUL**: R8 `minifyReleaseWithR8` + `shrinkResources` + `lintVitalRelease` all pass with the keep rules; 6 unit tests pass; no fatal lint.
+- `node --check firestore.test.js` → OK; `package.json`, `firebase.json`, `firestore.indexes.json` parse.
+- Firestore rules tests (emulator) run in CI via the new `firestore-rules` job; they could not be executed in this headless sandbox (emulator download + Java), so CI is their verification point.
+- Done in code: rules hardening (M1/L8), PII-free logging (M2), PTT a11y (M10), contrast (M13), R8/shrink (M16); M11 already satisfied.
+- Tracked remaining polish (visual/device): M9 (full i18n/RTL), M12 (avatar decode thread), M14/L5 (empty state + deep link), L1/L3 (camera/EXIF).
 
 ### Phase 4 Verification Log
 - `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` → **BUILD SUCCESSFUL**; 6 unit tests pass; no fatal lint.

@@ -57,5 +57,25 @@ jobs:
             app/build/reports/lint-results-*.html
           if-no-files-found: ignore
 
-  # The Firestore rules test job (firestore.test.js against the emulator) is added
-  # in roadmap Phase 5, together with its Node harness under firestore-tests/.
+  firestore-rules:
+    name: Firestore rules tests (emulator)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up JDK 17 (required by the Firestore emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install rules-test deps
+        run: npm install --no-audit --no-fund
+
+      - name: Run Firestore security-rules tests
+        run: npm run test:rules

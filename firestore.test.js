@@ -138,6 +138,19 @@ test("Half-duplex floor control: single active speaker lock and owner-only relea
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const t1 = new Date(Date.now() - 5000);
 
+  // Seed operator docs so the floor rule can verify the published speaker identity (M1).
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const now = new Date(Date.now() - 6000);
+    await ctx.firestore().collection("operators").doc(ALICE_UID).set({
+      userId: ALICE_UID, callSign: "ALPHA-01", photoBase64: "", status: "STANDBY",
+      activeChannel: FREQ_MHZ, lastSeenAt: now, createdAt: now, updatedAt: now,
+    });
+    await ctx.firestore().collection("operators").doc(BOB_UID).set({
+      userId: BOB_UID, callSign: "BRAVO-02", photoBase64: "", status: "STANDBY",
+      activeChannel: FREQ_MHZ, lastSeenAt: now, createdAt: now, updatedAt: now,
+    });
+  });
+
   // Initialize IDLE channel
   await assertSucceeds(
     aliceDb.collection("channels").doc(CHANNEL_ID).set({
@@ -161,6 +174,52 @@ test("Half-duplex floor control: single active speaker lock and owner-only relea
       speakerName: "ALPHA-01",
       speakerPhoto: "",
       activeTransmissionId: "tx_alice_01",
+      floorStartedAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // M1: Alice cannot claim the floor under a forged call sign (≠ her operator doc).
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("channels").doc(CHANNEL_ID).set({
+      channelId: CHANNEL_ID, frequencyMhz: FREQ_MHZ, floorStatus: "IDLE",
+      speakerUid: "", speakerName: "", speakerPhoto: "", activeTransmissionId: "",
+      floorStartedAt: t1, updatedAt: t1,
+    });
+  });
+  await assertFails(
+    aliceDb.collection("channels").doc(CHANNEL_ID).update({
+      floorStatus: "ACTIVE",
+      speakerUid: ALICE_UID,
+      speakerName: "IMPERSONATOR",
+      speakerPhoto: "",
+      activeTransmissionId: "tx_alice_forge",
+      floorStartedAt: new Date(Date.now() - 900),
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // L8: an IDLE floor may not carry a lingering speaker name/photo.
+  await assertFails(
+    aliceDb.collection("channels").doc(CHANNEL_ID).update({
+      floorStatus: "IDLE",
+      speakerUid: "",
+      speakerName: "ALPHA-01",
+      speakerPhoto: "",
+      activeTransmissionId: "",
+      floorStartedAt: new Date(Date.now() - 800),
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  // Alice re-acquires legitimately for the rest of the scenario.
+  await assertSucceeds(
+    aliceDb.collection("channels").doc(CHANNEL_ID).update({
+      floorStatus: "ACTIVE",
+      speakerUid: ALICE_UID,
+      speakerName: "ALPHA-01",
+      speakerPhoto: "",
+      activeTransmissionId: "tx_alice_01b",
       floorStartedAt: new Date(Date.now() - 1000),
       updatedAt: new Date(Date.now() - 1000),
     })
@@ -332,6 +391,24 @@ test("Transmissions and streaming audio chunks: create, stream, finalize, and qu
       .update({
         durationMs: 9999,
         updatedAt: new Date(Date.now() - 100),
+      })
+  );
+
+  // M3: no new chunks may be appended once the parent transmission is COMPLETED.
+  await assertFails(
+    aliceDb
+      .collection("channels")
+      .doc(CHANNEL_ID)
+      .collection("transmissions")
+      .doc(txId)
+      .collection("chunks")
+      .doc("c_00002")
+      .set({
+        txId,
+        speakerUid: ALICE_UID,
+        seq: 2,
+        pcmAdpcmBase64: "AQIDBA==",
+        createdAt: new Date(Date.now() - 400),
       })
   );
 

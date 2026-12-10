@@ -12,7 +12,8 @@ val MetallicHairlineStrong = Color(0x24FFFFFF) // 14% white
 
 val OffWhitePrimary = Color(0xFFF3F5F8)
 val SteelSecondary = Color(0xFF8B94A5)
-val SteelDim = Color(0xFF565E6E)
+// Raised from 0xFF565E6E for WCAG-AA-leaning contrast on the obsidian canvas (M13).
+val SteelDim = Color(0xFF7D8694)
 
 // 10% High-Visibility Tactical Accents
 val SignalOrange = Color(0xFFFF5500)
