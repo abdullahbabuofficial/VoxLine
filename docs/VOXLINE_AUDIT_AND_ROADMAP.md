@@ -1,0 +1,200 @@
+# VoxLine — E2E Audit & Professional Roadmap
+
+> Native Android (Jetpack Compose) push-to-talk "tactical radio" on Firebase (Auth + Firestore).
+> Audit performed by 6 parallel review agents across: background/locked audio, audio engine & IMA-ADPCM codec, Firebase data/security, Compose UI/state/PTT, auth/onboarding/prefs/avatar, and build/architecture.
+> All findings carry `file:line` evidence verified against the source.
+
+---
+
+## 1. Executive Summary
+
+VoxLine is a **well-structured early-stage app with a genuinely correct codec and solid Firestore security rules**, but it **cannot yet deliver its two defining promises**, and it **will not build on a clean checkout**.
+
+The three things to internalize:
+
+1. **The headline feature is ~0% built.** "Hear another operator in real time while the app is closed / backgrounded / the device is locked" is impossible today: there is **no foreground service, no FCM push-wake, no wake lock, no notification path**, and the entire receive pipeline lives in `viewModelScope` — it dies the moment the Activity is destroyed.
+2. **The product's identity promise is inverted.** The spec says "zero-account, name + photo only, no login wall"; the app **hard-gates everything behind mandatory Google Sign-In**.
+3. **It won't compile as-is.** Future-dated toolchain versions (AGP 9.1.1, Kotlin 2.4.21, Gradle 9.3.1), an AGP-9-only `compileSdk` DSL, a missing `org.jetbrains.kotlin.android` plugin, and a required-but-gitignored `debug.keystore` block a fresh build.
+
+Separately, the committed design doc (`public/assets/aistudio/implementation_plan_9ce39389.md`) describes an **entirely different product** — a PWA with an Express + WebSocket binary-PCM server, React, and service workers — none of which exists. It will mislead every developer who reads it.
+
+**Bottom line:** the foundation (codec, rules, Compose architecture, floor transaction) is good; the realtime/background layer and the toolchain need real engineering, and the identity model + docs need a product decision.
+
+---
+
+## 2. Architecture: documented vs. real
+
+| Dimension | Design doc claims | Actual implementation |
+|---|---|---|
+| Platform | Installable **PWA** (web) | **Native Android**, Jetpack Compose |
+| Realtime transport | **WebSocket** binary PCM, Express server :3000 | **Firestore documents** (one doc per audio chunk) |
+| Audio | Web Audio API, 16 kHz PCM | `AudioRecord`/`AudioTrack` **8 kHz**, base64 **IMA-ADPCM** |
+| Identity | **No login wall**, name+photo, localStorage | **Mandatory Google Sign-In** (Firebase Auth) + DataStore |
+| UI layer | React escaped bindings | Jetpack Compose |
+| Server | Express + WS relay, service workers | None — Firestore snapshot listeners |
+
+`firebase-blueprint.json` and `firestore.rules` **do** match reality; the markdown plan does not.
+
+---
+
+## 3. Prioritized Issue Register
+
+Severity: **P0 Critical** (blocks core promise or the build) · **P1 High** (broken behavior users hit) · **P2 Medium** · **P3 Low/polish**.
+Category: BROKEN / MISSING / MISMATCH / INSECURE / IMPROVEMENT.
+
+### P0 — Critical
+
+| ID | Title | Cat | Evidence |
+|---|---|---|---|
+| C1 | No foreground service / no background execution — RX dies with the Activity | MISSING/BROKEN | `AndroidManifest.xml:10-41` (no `<service>`); RX in `VoxLineViewModel.kt:292-306` on `viewModelScope`; engine scope `RadioAudioEngine.kt:42`; cleared in `onCleared` `VoxLineViewModel.kt:524-532` |
+| C2 | No FCM push-wake — a dead/backgrounded process can never be revived for an incoming transmission | MISSING | `firebase-messaging` absent from `libs.versions.toml` & `app/build.gradle.kts:111-113`; no `FirebaseMessagingService` anywhere |
+| C3 | Mandatory Google Sign-In contradicts "zero-account, no login wall" spec | MISMATCH | Hard gate `MainActivity.kt:67-69`; only Google button `AuthScreen.kt:181-238`; `requireUserId()` throws `VoxLineRepository.kt:48-51` |
+| C4 | Firestore used as the realtime **audio transport** — sub-150 ms PTT impossible; ~500 writes/60 s × every listener | MISMATCH | `uploadAudioChunk` `VoxLineRepository.kt:372-399`; per-chunk listeners `VoxLineViewModel.kt:299-306`; 300 ms chunking `RadioAudioEngine.kt:36-37` |
+| C5 | Project will not build on a clean checkout | BROKEN | Future-dated `libs.versions.toml:2,11` (AGP 9.1.1 / Kotlin 2.4.21), `gradle-wrapper.properties:3` (9.3.1); AGP-9-only `compileSdk{}` DSL `app/build.gradle.kts:13`; no `kotlin.android` plugin `app/build.gradle.kts:3-9`; gitignored `debug.keystore` required at `app/build.gradle.kts:35-40,55` |
+
+### P1 — High
+
+| ID | Title | Cat | Evidence |
+|---|---|---|---|
+| H1 | Primary PTT button goes dead after mic grant — gesture captures stale `hasMicPermission` | BROKEN | `TacticalComponents.kt:330-339` `pointerInput(Unit)`; closures `TransceiverScreen.kt:287-291,318-322` (spacebar path still works) |
+| H2 | Mic permission not re-checked on return from App Settings | BROKEN | seeded once `TransceiverScreen.kt:123-135`; Settings deep-link `SheetsAndDialogs.kt:613-619` |
+| H3 | Garbled replay — concatenated multi-frame ADPCM decoded as one frame | BROKEN | preview buffer `RadioAudioEngine.kt:144-148`; single `decode()` `:265` over multi-header bytes |
+| H4 | Concurrent `AudioTrack` writes on RX → out-of-order / garbled audio | BROKEN/RACE | `playEncodedChunk` `RadioAudioEngine.kt:229-251`; `rxLock` guards only track creation, not write `:245` |
+| H5 | Capture loop coupled to Firestore upload latency → mic buffer overrun/dropouts | BROKEN | capture awaits upload `RadioAudioEngine.kt:128-152` → `VoxLineViewModel.kt:403-407` |
+| H6 | Start-of-transmission clipping — capture starts only after floor grant RTT | BROKEN | SFX at key-down `VoxLineViewModel.kt:388-389` vs capture in granted branch `:403` |
+| H7 | Floor not released on background / crash / `onCleared` → up to 60 s channel lockout | MISSING | release only in `onPttReleased`/`prepareForSignOut`; `onCleared` `VoxLineViewModel.kt:524-532` doesn't finalize |
+| H8 | No presence expiry → permanent ghost operators | BROKEN | offline only on sign-out `VoxLineViewModel.kt:516-522`; roster filters `status!=OFFLINE` never `lastSeenAt` `:122` |
+| H9 | `allowBackup=true` + empty rules leak Firebase auth state + avatar/call sign | INSECURE | `AndroidManifest.xml:11-13`; empty `backup_rules.xml`, `data_extraction_rules.xml`; `photo_b64_<uid>` in DataStore `UserPreferencesRepository.kt:16` |
+| H10 | Onboarding hangs offline (awaits Firestore before saving local draft) | BROKEN | `VoxLineViewModel.kt:345-357`; `.await()` writes `VoxLineRepository.kt:185,199,224,237,248` |
+| H11 | No audio focus / `MODE_IN_COMMUNICATION`; missing `WAKE_LOCK`/`MODIFY_AUDIO_SETTINGS`/`BLUETOOTH_CONNECT` | MISSING | no `AudioManager` focus anywhere; `AudioTrack` `RadioAudioEngine.kt:397-420`; perms `AndroidManifest.xml:5-8` |
+| H12 | Onboarding loses typed call sign + photo on rotation | BROKEN | plain `remember` `OnboardingScreen.kt:76-81`; profile sheet `SheetsAndDialogs.kt:427-430` |
+| H13 | Unit tests are scaffolding; no coverage of floor/prefs/repo; JS rules suite not wired to CI | MISSING | `ExampleUnitTest.kt:13-15`, `ExampleRobolectricTest.kt:16-20`; real `firestore.test.js` but no `package.json`/runner |
+| H14 | Transmission-log listener streams up to 25 × ~350 KB base64 to every client | IMPROVEMENT | `observeTransmissions` `VoxLineRepository.kt:122-150`; blob cap `firestore.rules:72` |
+| H15 | Unbounded growth — `chunks` & `transmissions` never deleted, no TTL | MISSING | delete rules exist `firestore.rules:173,191` but never invoked |
+| H16 | Design doc describes a different product (PWA/WebSocket/React/no-login) | MISMATCH | `public/assets/aistudio/implementation_plan_9ce39389.md` throughout |
+
+### P2 — Medium
+
+| ID | Title | Cat | Evidence |
+|---|---|---|---|
+| M1 | Call-sign / avatar impersonation — rules don't cross-check `speakerName` against the writer's operator `callSign` | INSECURE | `firestore.rules:47-62,64-75` |
+| M2 | PII (uid, email, tenantId) written to logcat | INSECURE | `FirestoreErrorHandler.kt:41-59` |
+| M3 | Audio chunk writes are fire-and-forget (dropped/late audio, writes after `COMPLETED`) | BROKEN | `VoxLineViewModel.kt:405`; chunk create rule ignores parent status `firestore.rules:180-188` |
+| M4 | Out-of-order chunk delivery not handled (no jitter/reorder buffer) | BROKEN | `VoxLineViewModel.kt:299-305` |
+| M5 | Stale-floor check mixes client clock vs server timestamp | BUG | `VoxLineRepository.kt:303-305` |
+| M6 | Stale lease == max transmission == 60 s (legit speaker preemptable; 60 s lockout on crash) | IMPROVEMENT | `VoxLineModels.kt:12-13`; `firestore.rules:134` |
+| M7 | Codec unit test doesn't assert round-trip fidelity (loudness-only) | MISSING | `ImaAdpcmCodecTest.kt` |
+| M8 | Per-chunk `get()` on parent tx in rules — extra billed read + latency on hot path | IMPROVEMENT | `firestore.rules:188` |
+| M9 | Pervasive hardcoded user-facing strings (no i18n/RTL) | MISMATCH | e.g. `TransceiverScreen.kt:237,256,552,777,846,910-913`; `VoxLineViewModel.kt:342,462,503` |
+| M10 | Accessibility gaps — profile button no TalkBack label; PTT no `Role.Button`/`stateDescription` | MISSING | `TransceiverScreen.kt:459-464`; `TacticalComponents.kt:328` |
+| M11 | Live timer forces whole-screen recomposition ~16×/s during TX/RX | IMPROVEMENT | `VoxLineViewModel.kt:177-233`; `TransceiverScreen.kt:271-329` |
+| M12 | Base64 avatar decoded synchronously on main thread in composition | IMPROVEMENT | `TacticalComponents.kt:82-92` |
+| M13 | `textDim` (#565E6E) ~2.9:1 on dark surfaces — below WCAG AA; dark-only, no light fallback | IMPROVEMENT | `Color.kt:15`; `Theme.kt:38-81` |
+| M14 | Expanded (tablet) roster has no empty state | MISSING | `TransceiverScreen.kt:745-785` |
+| M15 | Profile photo not required despite spec; submit enabled with blank photo | MISMATCH | `OnboardingScreen.kt:334-337` |
+| M16 | Release build doesn't minify/shrink and ProGuard is empty (no Firestore/Compose keep rules) | IMPROVEMENT | `app/build.gradle.kts:44-51`; `proguard-rules.pro` empty |
+| M17 | `com.example` namespace across all code; random `applicationId` suffix `com.aistudio.voxline.k7m9xp` | MISMATCH | `app/build.gradle.kts:12,16` |
+| M18 | No README, no CI; orphaned emulator config; unused Gemini capability/env | MISSING | repo root; `firebase.json:8-16`; `metadata.json:5`; `.env.example` |
+
+### P3 — Low / polish
+
+| ID | Title | Evidence |
+|---|---|---|
+| L1 | Camera launch unguarded → crash with no camera app | `OnboardingScreen.kt:216-219` |
+| L2 | Missing Google ID nonce (replay hardening) | `CredentialAuthManager.kt:55-59,91` |
+| L3 | Avatar output 192 px vs documented 256×256; EXIF transpose/transverse unhandled; temp files never cleaned | `AvatarImageProcessor.kt:18,79-86,21-28` |
+| L4 | Spacebar PTT re-fires on key auto-repeat | `TransceiverScreen.kt:176-182` |
+| L5 | "Share Frequency" has no join/deep link; no deep-link intent-filter | `TransceiverScreen.kt:159-166`; `AndroidManifest.xml` |
+| L6 | `observeAudioChunks` has no server `orderBy`/`limit`; O(n²) client re-sort | `VoxLineRepository.kt:152-178` |
+| L7 | `Thread.sleep` blocks a pooled IO thread for SFX duration | `RadioAudioEngine.kt:389` |
+| L8 | IDLE floor release doesn't force name/photo empty in rules | `firestore.rules:59` |
+
+### What is already good (keep it)
+
+- **IMA-ADPCM codec is standard-correct** — 16-entry index table, 89-entry step table, correct predictor clamping, little-endian header, odd-sample parity (`ImaAdpcmCodec.kt`).
+- **Firestore rules are default-deny** with per-field shape/size validation, key allow-lists, immutable fields, terminal-state locks — **no test-mode `allow if true`** (`firestore.rules:5-7` onward).
+- **Floor acquisition is a real `runTransaction`** with owner-guarded release (`VoxLineRepository.kt:296,434`).
+- Navigation is state-driven with `key(uid)` isolation; flows collected with `collectAsStateWithLifecycle`; edge-to-edge configured; no committed secrets.
+
+---
+
+## 4. Professional Roadmap (phased, with task todos)
+
+Ordered so each phase unblocks the next. Phases 0–2 are the path to "professional and delivering the headline feature."
+
+### Phase 0 — Make it build & run (unblock everything)
+- [ ] Pin toolchain to verified stable releases: AGP, Kotlin, Gradle wrapper, Compose BOM (remove AGP-9-only `compileSdk{}` DSL → classic `compileSdk = 36`). [C5]
+- [ ] Add and apply `org.jetbrains.kotlin.android`. [C5]
+- [ ] Use default AGP debug signing (or generate + document `debug.keystore`). [C5]
+- [ ] Provide/wire `google-services.json` handling for local + CI (keep gitignored). [C5/M18]
+- [ ] Rename package from `com.example.*` to a real reverse-domain; set a clean `applicationId`. [M17]
+- [ ] Add a README and a CI workflow (`assembleDebug`, unit tests, lint). [M18]
+- [ ] Prune unused version-catalog entries and the unused Gemini capability/env. [M18]
+
+### Phase 1 — Make the in-app walkie-talkie actually correct
+- [ ] Fix PTT stale-permission capture — `rememberUpdatedState` for `onPress`/`onRelease`. [H1]
+- [ ] Re-check mic permission on `ON_RESUME` (return from Settings). [H2]
+- [ ] Decouple capture from upload via a bounded `Channel`; separate uploader drains it. [H5]
+- [ ] Serialize RX through a single ordered consumer (actor/Channel) + jitter/reorder buffer by `seq`. [H3][H4][M3][M4]
+- [ ] Frame the preview per-chunk (length-prefix) or store a single continuous stream; fix garbled replay. [H3]
+- [ ] Start capture on key-down and buffer; flush if grant denied — eliminate start clipping. [H6]
+- [ ] Release floor in `onCleared`/`onStop`; shorten stale lease (~3–5 s w/ heartbeat) decoupled from the 60 s cap. [H7][M6]
+- [ ] Acquire transient audio focus + `MODE_IN_COMMUNICATION`; handle focus loss. [H11]
+- [ ] Declare `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT` (+ runtime request); route to BT headset. [H11]
+- [ ] `rememberSaveable` for onboarding call sign/photo and transient sheet/permission state. [H12][H4-UI]
+
+### Phase 2 — The headline feature: background / locked real-time audio
+- [ ] Add a **foreground service** (`foregroundServiceType="microphone|mediaPlayback"`) owning the RX Firestore listener + `AudioTrack` on a long-lived scope; start it when going on-channel. [C1]
+- [ ] Declare `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`, `WAKE_LOCK`; runtime-request notifications. [C1][H11]
+- [ ] Move RX **and TX** ownership into the service (Android 14+ background-mic rule); ViewModel only mirrors state for UI. [C1]
+- [ ] Add **FCM** (`firebase-messaging`): on floor-acquire, fan out a high-priority data message; `onMessageReceived` starts the service to open RX — this is the dead-process wake path (Doze-exempt). [C2]
+- [ ] Notification channel + ongoing FGS notification + **call-style full-screen-intent** for incoming transmission on the lockscreen. [C1]
+- [ ] Partial wake lock during active RX/TX; prompt for battery-optimization exemption. [H11]
+
+### Phase 3 — Real-time transport & data hygiene
+- [ ] Replace Firestore-as-audio-transport with a real media path (**WebRTC/SFU** or a socket relay); keep Firestore for presence/floor/signaling only. [C4][L6]
+- [ ] Implement presence expiry — filter roster by `lastSeenAt`; add a scheduled Cloud Function to flip stale operators to `OFFLINE`. [H8]
+- [ ] Move transmission-log audio previews to Cloud Storage; keep only URL/metadata in the doc. [H14]
+- [ ] Add TTL / scheduled cleanup for `chunks` (post-finalize) and old `transmissions`. [H15]
+- [ ] Drop the per-chunk `get()` in rules; block chunk writes after parent `COMPLETED`. [M8][M3]
+
+### Phase 4 — Identity & product alignment
+- [ ] **Decide the identity model.** If honoring the spec: Firebase **anonymous auth** (or local-only identity) as default entry so name+photo works with no Google wall; make Google optional. [C3]
+- [ ] Persist the local onboarding draft **first**, then reconcile to Firestore in the background (fixes offline hang). [H10]
+- [ ] Resolve the "photo required" decision and gate `isValid` accordingly. [M15]
+- [ ] Add real `allowBackup` exclude rules (Firebase auth + DataStore) or set `allowBackup=false`. [H9]
+- [ ] Add a per-request nonce to Google sign-in. [L2]
+- [ ] **Rewrite or delete** `implementation_plan_9ce39389.md` to describe the real native/Firebase architecture. [H16]
+
+### Phase 5 — Professional polish & store readiness
+- [ ] Real tests: codec round-trip fidelity (RMS bound), floor-control transaction, prefs, repository; wire `firestore.test.js` into CI with an emulator. [H13][M7]
+- [ ] Harden rules: cross-check `speakerName`/`speakerPhoto` against the writer's operator doc; force empty name/photo on IDLE. [M1][L8]
+- [ ] Stop logging PII to logcat (code/path only, debug-gated). [M2]
+- [ ] i18n — move all user-facing strings to `strings.xml`; verify RTL. [M9]
+- [ ] Accessibility — TalkBack labels, `Role.Button` + `stateDescription` on PTT, 48dp targets. [M10]
+- [ ] Perf — hoist the elapsed-ms timer into its own `StateFlow`; decode avatars off the main thread. [M11][M12]
+- [ ] Contrast — raise `textDim` to WCAG AA; consider a light theme. [M13]
+- [ ] Expanded-layout empty roster state; share deep link + join intent-filter. [M14][L5]
+- [ ] Enable `minify`/`shrinkResources` with correct ProGuard keep rules (Firestore/Compose/Moshi). [M16]
+- [ ] Guard camera launch; use `androidx.exifinterface` + handle transpose/transverse; clean temp files; bump avatar to 256 px. [L1][L3]
+
+---
+
+## 5. The headline feature in one picture
+
+```
+Peer A keys up ──▶ claim floor (Firestore txn)  ──▶ Cloud Function/app sends
+                                                     HIGH-PRIORITY FCM data msg
+                                                             │ (Doze-exempt wake)
+                                                             ▼
+Peer B (app closed / locked)  ──▶ FirebaseMessagingService.onMessageReceived
+                                   starts FOREGROUND SERVICE (microphone|mediaPlayback)
+                                   + WAKE_LOCK + call-style full-screen notification
+                                             │
+                                             ▼
+                                   Service opens RX stream (ideally WebRTC),
+                                   requests audio focus + MODE_IN_COMMUNICATION,
+                                   plays through AudioTrack  ──▶ user hears it, locked.
+```
+
+FCM is the **wake trigger**; the foreground service is what keeps audio flowing with the screen off; a real media transport is what makes it *real-time*. All three are required — none exist today.
