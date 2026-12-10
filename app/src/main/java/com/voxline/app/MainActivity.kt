@@ -32,6 +32,7 @@ import com.voxline.app.data.firebase.VoxLineRepository
 import com.voxline.app.data.local.UserPreferencesRepository
 import com.voxline.app.data.model.UiState
 import com.voxline.app.network.ConnectivityObserver
+import com.voxline.app.service.VoxLineRadioService
 import com.voxline.app.ui.VoxLineViewModel
 import com.voxline.app.ui.screens.AuthScreen
 import com.voxline.app.ui.screens.OnboardingScreen
@@ -120,6 +121,7 @@ private fun AuthenticatedVoxLineFlow(
   val actionError by viewModel.actionError.collectAsStateWithLifecycle()
 
   val handleSignOut: () -> Unit = {
+    VoxLineRadioService.stop(context)
     signOut(
       credentialManager = credentialManager,
       scope = scope,

@@ -39,6 +39,7 @@ service cloud.firestore {
              isValidImageOrEmpty(data.photoBase64) &&
              data.status in ['STANDBY', 'TRANSMITTING', 'OFFLINE'] &&
              data.activeChannel == '462.5625' &&
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 4096)) &&
              data.lastSeenAt is timestamp && data.lastSeenAt <= request.time &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -92,7 +93,7 @@ service cloud.firestore {
                        request.auth.uid == operatorId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'callSign', 'photoBase64', 'status', 'activeChannel', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'callSign', 'photoBase64', 'status', 'activeChannel', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'callSign', 'photoBase64', 'status', 'activeChannel', 'fcmToken', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
                        isValidOperator(incoming());
 
       allow update: if isSignedIn() &&
@@ -101,7 +102,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        isValidOperator(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['callSign', 'photoBase64', 'status', 'activeChannel', 'lastSeenAt', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['callSign', 'photoBase64', 'status', 'activeChannel', 'fcmToken', 'lastSeenAt', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(operatorId) && request.auth.uid == operatorId;
     }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -94,8 +95,10 @@ import com.voxline.app.ui.VoxLineViewModel
 import com.voxline.app.ui.components.FrequencyStatusDeck
 import com.voxline.app.ui.components.OperatorAvatar
 import com.voxline.app.ui.components.OscilloscopeMeter
+import com.voxline.app.service.VoxLineRadioService
 import com.voxline.app.ui.components.TacticalPttActuator
 import com.voxline.app.ui.theme.VoxLineTokens
+import com.google.firebase.messaging.FirebaseMessaging
 
 private enum class ActiveSheet {
   NONE,
@@ -163,6 +166,28 @@ fun TransceiverScreen(
   var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
   val snackbarHostState = remember { SnackbarHostState() }
   val focusRequester = remember { FocusRequester() }
+
+  val notifPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { /* result handled by the system notification state */ }
+
+  // Going on-channel: start the always-on foreground monitor so transmissions are heard with
+  // the screen off / app closed, request notification permission (Android 13+), and register
+  // this device's FCM token for dead-process wake (P2).
+  LaunchedEffect(Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+      PackageManager.PERMISSION_GRANTED
+    ) {
+      notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    runCatching { VoxLineRadioService.start(context) }
+    runCatching {
+      FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+        viewModel.registerFcmToken(token)
+      }
+    }
+  }
 
   LaunchedEffect(actionError) {
     val msg = actionError

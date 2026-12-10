@@ -1,0 +1,13 @@
+{
+  "name": "voxline-functions",
+  "description": "Cloud Functions for VoxLine — FCM fan-out and scheduled presence/TTL cleanup.",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^6.1.0"
+  },
+  "private": true
+}

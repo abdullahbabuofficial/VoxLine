@@ -41,4 +41,18 @@
     <string name="cd_profile_button">Open operator profile</string>
     <string name="cd_controls_button">Open radio controls</string>
     <string name="cd_replay_transmission">Play recorded voice transmission</string>
+
+    <!-- Notifications / background service -->
+    <string name="notif_channel_monitor_id" translatable="false">voxline_channel_monitor</string>
+    <string name="notif_channel_monitor_name">Open frequency monitor</string>
+    <string name="notif_channel_monitor_desc">Keeps the open frequency live so you can hear transmissions with the screen off.</string>
+    <string name="notif_channel_incoming_id" translatable="false">voxline_incoming_tx</string>
+    <string name="notif_channel_incoming_name">Incoming transmissions</string>
+    <string name="notif_channel_incoming_desc">Alerts when another operator keys up on the open frequency.</string>
+    <string name="notif_monitor_title">VoxLine · monitoring 462.5625 MHz</string>
+    <string name="notif_monitor_text">Open frequency live. You will hear transmissions even with the screen off.</string>
+    <string name="notif_incoming_title">Incoming transmission</string>
+    <string name="notif_incoming_text">%1$s is on air</string>
+    <string name="notif_incoming_text_generic">An operator is on air</string>
+    <string name="notif_action_stop">Leave frequency</string>
 </resources>

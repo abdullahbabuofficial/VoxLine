@@ -279,6 +279,34 @@ class VoxLineRepository(
     }
   }
 
+  /**
+   * Persists the FCM registration token on the operator doc so the server can wake this
+   * device for an incoming transmission. Best-effort: silently no-ops if the operator profile
+   * does not yet exist (the token is re-sent on the next onNewToken / app start).
+   */
+  suspend fun updateFcmToken(token: String): Result<Unit> {
+    val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+    if (token.isBlank() || token.length > 4096) return Result.failure(IllegalArgumentException("Invalid token"))
+    return try {
+      db.collection("operators")
+        .document(uid)
+        .update(
+          mapOf(
+            "fcmToken" to token,
+            "lastSeenAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      // Not fatal — the profile may not exist yet.
+      Result.failure(e)
+    }
+  }
+
   suspend fun acquireFloor(callSign: String, photoBase64: String): FloorAcquireResult {
     val channelPath = "channels/${VoxLineConstants.OPEN_CHANNEL_ID}"
     return try {

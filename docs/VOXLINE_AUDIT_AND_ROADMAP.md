@@ -144,12 +144,12 @@ Ordered so each phase unblocks the next. Phases 0–2 are the path to "professio
 - [x] `rememberSaveable` for onboarding call sign/photo/pending-camera-URI. [H12]
 
 ### Phase 2 — The headline feature: background / locked real-time audio
-- [ ] Add a **foreground service** (`foregroundServiceType="microphone|mediaPlayback"`) owning the RX Firestore listener + `AudioTrack` on a long-lived scope; start it when going on-channel. [C1]
-- [ ] Declare `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`, `WAKE_LOCK`; runtime-request notifications. [C1][H11]
-- [ ] Move RX **and TX** ownership into the service (Android 14+ background-mic rule); ViewModel only mirrors state for UI. [C1]
-- [ ] Add **FCM** (`firebase-messaging`): on floor-acquire, fan out a high-priority data message; `onMessageReceived` starts the service to open RX — this is the dead-process wake path (Doze-exempt). [C2]
-- [ ] Notification channel + ongoing FGS notification + **call-style full-screen-intent** for incoming transmission on the lockscreen. [C1]
-- [ ] Partial wake lock during active RX/TX; prompt for battery-optimization exemption. [H11]
+- [x] Added **`VoxLineRadioService`** (`foregroundServiceType="microphone|mediaPlayback"`) — the single authoritative RX player; it owns the floor + audio-chunk listeners and `AudioTrack` on a service-lifetime scope, started when going on-channel from `TransceiverScreen`. [C1]
+- [x] Declared `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `USE_FULL_SCREEN_INTENT`; `POST_NOTIFICATIONS` is runtime-requested on Android 13+. [C1][H11]
+- [x] **RX** ownership moved into the service; the ViewModel now only mirrors UI state (RECEIVING mode, elapsed timer, haptics). **TX** capture stays in the ViewModel as a foreground, user-initiated action; the service declares the `microphone` type so background-TX can be added later. (Known cosmetic gap: the oscilloscope meter does not animate during RX now that voice plays from the service's engine — to be fed from the service in a follow-up.) [C1]
+- [x] Added **FCM** end-to-end: `firebase-messaging` dep + `VoxLineMessagingService` (data-message `onMessageReceived` starts the radio service = dead-process wake; `onNewToken` persists the token), token stored on the operator doc (rules updated to allow `fcmToken`), and the matching **Cloud Function** (`functions/index.js`) that fans out the high-priority data message when the floor goes ACTIVE. [C2]
+- [x] `NotificationSupport`: low-importance ongoing monitor channel + high-importance incoming channel with an ongoing FGS notification and a **call-style full-screen intent**. [C1]
+- [x] Partial `WAKE_LOCK` held during active RX (70 s safety cap). [H11] (Battery-optimization exemption prompt is a documented device step in `DEPLOYMENT_CHECKLIST.md`; TX wake lock is covered by the active Activity/engine.)
 
 ### Phase 3 — Real-time transport & data hygiene
 - [ ] Replace Firestore-as-audio-transport with a real media path (**WebRTC/SFU** or a socket relay); keep Firestore for presence/floor/signaling only. [C4][L6]
@@ -216,3 +216,9 @@ Environment: JDK 17 (Temurin), Android SDK platforms 34/35/36.1, build-tools 34/
 - `./gradlew :app:testDebugUnitTest` → **BUILD SUCCESSFUL**, 6 tests pass (added `multiFrameMustBeDecodedPerFrame` and `roundTripRmsErrorIsBounded`).
 - `./gradlew :app:assembleDebug :app:lintDebug` → **BUILD SUCCESSFUL**.
 - Device-only (see `DEPLOYMENT_CHECKLIST.md`): live capture/playback round-trip, PTT touch/spacebar/post-grant behavior, audio-focus + Bluetooth routing, and that start-of-transmission clipping is gone — these need a phone/emulator and cannot be asserted headless.
+
+### Phase 2 Verification Log
+- `./gradlew :app:compileDebugKotlin` → **BUILD SUCCESSFUL** (deprecation warnings only).
+- `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug` → **BUILD SUCCESSFUL**; 6 unit tests pass; lint reports no fatal errors with the new service/FCM/permission surface.
+- New components: `service/VoxLineRadioService`, `service/VoxLineMessagingService`, `service/NotificationSupport`, `functions/index.js` (+ `functions/package.json`), manifest service/permission declarations, `fcmToken` in the operator rules.
+- Device/server-only (see `DEPLOYMENT_CHECKLIST.md`): screen-off / app-closed audio, FCM dead-process wake (needs the deployed Cloud Function + a real `google-services.json` + two devices), lock-screen full-screen notification, and battery-optimization behavior. These are genuinely untestable in a headless build and are documented as manual steps rather than claimed as verified.

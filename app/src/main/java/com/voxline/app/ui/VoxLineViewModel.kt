@@ -118,9 +118,7 @@ class VoxLineViewModel(
   private var txStartTimeMs: Long = 0L
   private var txTimerJob: Job? = null
   private var rxTimerJob: Job? = null
-  private var rxChunkJob: Job? = null
   private var activeRxTxId: String? = null
-  private val playedChunkSeqs = HashSet<Long>()
   private var busyClearJob: Job? = null
   private var heartbeatJob: Job? = null
 
@@ -291,32 +289,16 @@ class VoxLineViewModel(
     if (isReceivingFromPeer && floor != null) {
       val txId = floor.activeTransmissionId
       if (activeRxTxId != txId) {
-        stopRxListener(playRoger = false)
+        stopRxListener()
         activeRxTxId = txId
-        playedChunkSeqs.clear()
-        audioEngine.playKeyUpSquelch()
         haptics.incomingRxAlert()
         startRxTimer()
-        audioEngine.beginRx()
-        rxChunkJob = viewModelScope.launch {
-          repository.observeAudioChunks(txId)
-            .catch { error ->
-              val firestoreError = unwrapFirestoreError(error)
-              if (firestoreError == null && error is CancellationException) throw error
-              Log.w(TAG, "Chunk stream error: ${error.message}")
-            }
-            .collect { chunks ->
-              for (chunk in chunks) {
-                if (playedChunkSeqs.add(chunk.seq)) {
-                  // Serialized + reordered by seq inside the engine (H4, M4).
-                  audioEngine.enqueueRxChunk(chunk.seq, chunk.pcmAdpcmBase64)
-                }
-              }
-            }
-        }
+        // Receive VOICE playback is owned by VoxLineRadioService (the foreground service), so it
+        // keeps working with the screen off / app closed, and is the FCM wake target (P2). The
+        // ViewModel only tracks UI state (elapsed timer, haptics, RECEIVING mode).
       }
     } else if (activeRxTxId != null) {
-      stopRxListener(playRoger = true)
+      stopRxListener()
     }
   }
 
@@ -332,18 +314,11 @@ class VoxLineViewModel(
     }
   }
 
-  private fun stopRxListener(playRoger: Boolean) {
-    rxChunkJob?.cancel()
-    rxChunkJob = null
+  private fun stopRxListener() {
     rxTimerJob?.cancel()
     rxTimerJob = null
     _rxElapsedMs.value = 0L
     activeRxTxId = null
-    playedChunkSeqs.clear()
-    audioEngine.endRx()
-    if (playRoger) {
-      audioEngine.playRogerBeep()
-    }
   }
 
   fun submitOperatorProfile(callSign: String, photoBase64: String, onSuccess: () -> Unit = {}) {
@@ -531,9 +506,15 @@ class VoxLineViewModel(
     _actionError.value = null
   }
 
+  /** Persists the device's FCM token on the operator doc so the backend can wake it (C2). */
+  fun registerFcmToken(token: String) {
+    if (token.isBlank()) return
+    viewModelScope.launch { runCatching { repository.updateFcmToken(token) } }
+  }
+
   suspend fun prepareForSignOut() {
     onPttReleased()
-    stopRxListener(playRoger = false)
+    stopRxListener()
     audioEngine.stopMicCheckMonitor()
     heartbeatJob?.cancel()
     repository.updateOperatorStatus(OperatorStatus.OFFLINE)
@@ -553,7 +534,6 @@ class VoxLineViewModel(
     heartbeatJob?.cancel()
     txTimerJob?.cancel()
     rxTimerJob?.cancel()
-    rxChunkJob?.cancel()
     busyClearJob?.cancel()
     audioEngine.release()
 
