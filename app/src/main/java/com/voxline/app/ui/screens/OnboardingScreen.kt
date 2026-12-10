@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,12 +74,14 @@ fun OnboardingScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
-  var callSign by remember(defaultCallSign) {
+  // Survive configuration changes (rotation, dark/light, font scale) so the operator does not
+  // lose a typed call sign or a captured portrait mid-onboarding (H12).
+  var callSign by rememberSaveable(defaultCallSign) {
     mutableStateOf(defaultCallSign.take(VoxLineConstants.MAX_CALL_SIGN_LEN))
   }
-  var photoBase64 by remember(initialPhotoBase64) { mutableStateOf(initialPhotoBase64) }
-  var isProcessingPhoto by remember { mutableStateOf(false) }
-  var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+  var photoBase64 by rememberSaveable(initialPhotoBase64) { mutableStateOf(initialPhotoBase64) }
+  var isProcessingPhoto by rememberSaveable { mutableStateOf(false) }
+  var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
   val photoPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()

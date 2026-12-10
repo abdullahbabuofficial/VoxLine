@@ -21,7 +21,11 @@ import com.voxline.app.data.model.VoxLineConstants
 import com.voxline.app.network.ConnectivityObserver
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,6 +67,10 @@ class VoxLineViewModel(
     private const val TAG = "VoxLineVM"
     private const val STOP_TIMEOUT_MILLIS = 5000L
   }
+
+  // Outlives viewModelScope so terminal cleanup (floor release on process death / app kill)
+  // can still complete after the ViewModel is cleared (H7).
+  private val externalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   val isOnline: StateFlow<Boolean> =
     connectivityObserver.isOnline.stateIn(
@@ -289,6 +297,7 @@ class VoxLineViewModel(
         audioEngine.playKeyUpSquelch()
         haptics.incomingRxAlert()
         startRxTimer()
+        audioEngine.beginRx()
         rxChunkJob = viewModelScope.launch {
           repository.observeAudioChunks(txId)
             .catch { error ->
@@ -299,7 +308,8 @@ class VoxLineViewModel(
             .collect { chunks ->
               for (chunk in chunks) {
                 if (playedChunkSeqs.add(chunk.seq)) {
-                  audioEngine.playEncodedChunk(chunk.pcmAdpcmBase64)
+                  // Serialized + reordered by seq inside the engine (H4, M4).
+                  audioEngine.enqueueRxChunk(chunk.seq, chunk.pcmAdpcmBase64)
                 }
               }
             }
@@ -330,7 +340,7 @@ class VoxLineViewModel(
     _rxElapsedMs.value = 0L
     activeRxTxId = null
     playedChunkSeqs.clear()
-    audioEngine.stopRxPlayback()
+    audioEngine.endRx()
     if (playRoger) {
       audioEngine.playRogerBeep()
     }
@@ -388,11 +398,17 @@ class VoxLineViewModel(
     haptics.keyUp()
     audioEngine.playKeyUpSquelch()
 
+    // Start the mic immediately at key-down so the hardware is warm and the local preview
+    // captures from t=0 — the floor round-trip no longer clips the start (H6). Captured
+    // chunks buffer until the floor is granted, then the uploader drains them in order.
+    audioEngine.startCapture(micLoopback = false)
+
     viewModelScope.launch {
       when (val acquire = repository.acquireFloor(draft.callSign, draft.photoBase64)) {
         is FloorAcquireResult.Granted -> {
           if (!_isTransmitting.value) {
-            // Released before transaction returned
+            // Released before the transaction returned — discard capture, hand the floor back.
+            audioEngine.stopCaptureAndCollectPreview()
             repository.releaseFloorAndFinalize(acquire.txId, 0L, "")
             return@launch
           }
@@ -400,7 +416,7 @@ class VoxLineViewModel(
           txStartTimeMs = System.currentTimeMillis()
           repository.updateOperatorStatus(OperatorStatus.TRANSMITTING)
           startTxTimer()
-          audioEngine.startCapture(micLoopback = false) { seq, b64Chunk ->
+          audioEngine.armUpload { seq, b64Chunk ->
             if (_isTransmitting.value && activeTxId == acquire.txId) {
               repository.uploadAudioChunk(acquire.txId, seq, b64Chunk)
             }
@@ -408,10 +424,12 @@ class VoxLineViewModel(
         }
         is FloorAcquireResult.Busy -> {
           _isTransmitting.value = false
+          audioEngine.stopCaptureAndCollectPreview() // discard — we never got the floor
           triggerBusyFeedback(acquire.speakerName)
         }
         is FloorAcquireResult.Failed -> {
           _isTransmitting.value = false
+          audioEngine.stopCaptureAndCollectPreview()
           _actionError.value = acquire.message
         }
       }
@@ -523,12 +541,30 @@ class VoxLineViewModel(
 
   override fun onCleared() {
     super.onCleared()
+    // Capture terminal state before cancelling anything.
+    val txIdToFinalize = activeTxId
+    val wasTransmitting = _isTransmitting.value
+    val elapsed =
+      if (txStartTimeMs > 0L) (System.currentTimeMillis() - txStartTimeMs).coerceAtLeast(0L)
+      else _txElapsedMs.value
+    activeTxId = null
+    _isTransmitting.value = false
+
     heartbeatJob?.cancel()
     txTimerJob?.cancel()
     rxTimerJob?.cancel()
     rxChunkJob?.cancel()
     busyClearJob?.cancel()
     audioEngine.release()
+
+    // Best-effort release so a crash / app-kill mid-transmission does not lock the channel
+    // for the full stale-lease window (H7). Runs on a scope that outlives viewModelScope.
+    externalScope.launch(NonCancellable) {
+      if (wasTransmitting && txIdToFinalize != null) {
+        runCatching { repository.releaseFloorAndFinalize(txIdToFinalize, elapsed, "") }
+      }
+      runCatching { repository.updateOperatorStatus(OperatorStatus.OFFLINE) }
+    }
   }
 
   private fun unwrapFirestoreError(error: Throwable): FirebaseFirestoreException? =

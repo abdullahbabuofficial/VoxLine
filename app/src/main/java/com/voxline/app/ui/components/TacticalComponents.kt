@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -286,6 +287,12 @@ fun TacticalPttActuator(
   val palette = VoxLineTokens.palette
   var isPointerDown by remember { mutableStateOf(false) }
 
+  // The gesture detector is keyed on Unit (so it survives recomposition); without this the
+  // onPress/onRelease lambdas would be the ones captured at first composition and would read a
+  // stale hasMicPermission after the user grants the mic. rememberUpdatedState keeps them current (H1).
+  val currentOnPress by rememberUpdatedState(onPress)
+  val currentOnRelease by rememberUpdatedState(onRelease)
+
   val isTransmitting = mode == TransceiverMode.TRANSMITTING
   val isReceiving = mode == TransceiverMode.RECEIVING
   val isBusy = mode == TransceiverMode.BUSY
@@ -331,10 +338,10 @@ fun TacticalPttActuator(
         awaitEachGesture {
           awaitFirstDown(requireUnconsumed = false)
           isPointerDown = true
-          onPress()
+          currentOnPress()
           waitForUpOrCancellation()
           isPointerDown = false
-          onRelease()
+          currentOnRelease()
         }
       },
     contentAlignment = Alignment.Center,

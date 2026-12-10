@@ -99,7 +99,7 @@ private fun AuthenticatedVoxLineFlow(
         val db = FirebaseFirestore.getInstance(databaseId)
         val repository = VoxLineRepository(db)
         val prefsRepository = UserPreferencesRepository(app)
-        val audioEngine = RadioAudioEngine()
+        val audioEngine = RadioAudioEngine(app)
         val haptics = TacticalHaptics(app)
         val connectivity = ConnectivityObserver(app)
         VoxLineViewModel(

@@ -132,16 +132,16 @@ Ordered so each phase unblocks the next. Phases 0–2 are the path to "professio
 - [x] Removed the unused `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` from `metadata.json`. Version-catalog entries retained deliberately (okhttp/retrofit/room/camera are consumed by later phases). [M18]
 
 ### Phase 1 — Make the in-app walkie-talkie actually correct
-- [ ] Fix PTT stale-permission capture — `rememberUpdatedState` for `onPress`/`onRelease`. [H1]
-- [ ] Re-check mic permission on `ON_RESUME` (return from Settings). [H2]
-- [ ] Decouple capture from upload via a bounded `Channel`; separate uploader drains it. [H5]
-- [ ] Serialize RX through a single ordered consumer (actor/Channel) + jitter/reorder buffer by `seq`. [H3][H4][M3][M4]
-- [ ] Frame the preview per-chunk (length-prefix) or store a single continuous stream; fix garbled replay. [H3]
-- [ ] Start capture on key-down and buffer; flush if grant denied — eliminate start clipping. [H6]
-- [ ] Release floor in `onCleared`/`onStop`; shorten stale lease (~3–5 s w/ heartbeat) decoupled from the 60 s cap. [H7][M6]
-- [ ] Acquire transient audio focus + `MODE_IN_COMMUNICATION`; handle focus loss. [H11]
-- [ ] Declare `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT` (+ runtime request); route to BT headset. [H11]
-- [ ] `rememberSaveable` for onboarding call sign/photo and transient sheet/permission state. [H12][H4-UI]
+- [x] Fixed PTT stale-permission capture — `rememberUpdatedState(onPress/onRelease)` in `TacticalPttActuator`; the Unit-keyed gesture now always invokes the current lambdas. [H1]
+- [x] Re-check mic permission on `ON_RESUME` via a `DisposableEffect` lifecycle observer in `TransceiverScreen`. [H2]
+- [x] Decoupled capture from upload: the mic loop `trySend`s to a bounded `Channel` (DROP_OLDEST); a separate uploader coroutine (`armUpload`) drains it, so upload latency never stalls the mic. [H5]
+- [x] Serialized RX through a single consumer coroutine (`beginRx`/`enqueueRxChunk`/`endRx`) with a `TreeMap` reorder buffer keyed by `seq`; concurrent/out-of-order `AudioTrack` writes are gone. [H4][M4] (M3's "block writes after COMPLETED" is a rules change tracked in Phase 3.)
+- [x] Length-framed preview container (`V1` + per-chunk `uint16` frames) decoded frame-by-frame; multi-chunk replay no longer garbles. Backed by a unit test. [H3]
+- [x] Capture now starts at key-down (mic warm before the floor round-trip); buffered chunks flush on grant, discard on busy/failed. [H6]
+- [x] Release the floor on `onCleared` via an `externalScope` that outlives `viewModelScope`, so a crash/kill mid-TX no longer locks the channel for the full lease. [H7] (M6 — shortening the lease to ~3–5 s with a heartbeat — is coupled to the presence/heartbeat rework in Phase 3.)
+- [x] Acquire transient audio focus + `MODE_IN_COMMUNICATION` around TX/RX (ref-counted), restoring the prior mode on release. [H11] (Active focus-loss ducking/pause is a device-tuning follow-up.)
+- [x] Declared `MODIFY_AUDIO_SETTINGS` and `BLUETOOTH_CONNECT`. [H11] (Runtime BT request + explicit SCO routing is a device step — see `DEPLOYMENT_CHECKLIST.md`.)
+- [x] `rememberSaveable` for onboarding call sign/photo/pending-camera-URI. [H12]
 
 ### Phase 2 — The headline feature: background / locked real-time audio
 - [ ] Add a **foreground service** (`foregroundServiceType="microphone|mediaPlayback"`) owning the RX Firestore listener + `AudioTrack` on a long-lived scope; start it when going on-channel. [C1]
@@ -210,3 +210,9 @@ Environment: JDK 17 (Temurin), Android SDK platforms 34/35/36.1, build-tools 34/
 - `./gradlew :app:testDebugUnitTest` → **BUILD SUCCESSFUL**, 4 tests pass (fixed Robolectric SDK pin: `robolectric.properties` `sdk=34`, example test `@Config(sdk=[34])`).
 - `./gradlew :app:lintDebug` → **BUILD SUCCESSFUL** (no fatal lint errors).
 - Root-cause correction: the only real compile blocker was `R.string.default_web_client_id` (needs `google-services.json`); the audit's other "won't build" causes (toolchain versions, `compileSdk` DSL, missing Kotlin plugin) did not actually block the build in this environment.
+
+### Phase 1 Verification Log
+- `./gradlew :app:compileDebugKotlin` → **BUILD SUCCESSFUL**.
+- `./gradlew :app:testDebugUnitTest` → **BUILD SUCCESSFUL**, 6 tests pass (added `multiFrameMustBeDecodedPerFrame` and `roundTripRmsErrorIsBounded`).
+- `./gradlew :app:assembleDebug :app:lintDebug` → **BUILD SUCCESSFUL**.
+- Device-only (see `DEPLOYMENT_CHECKLIST.md`): live capture/playback round-trip, PTT touch/spacebar/post-grant behavior, audio-focus + Bluetooth routing, and that start-of-transmission clipping is gone — these need a phone/emulator and cannot be asserted headless.
