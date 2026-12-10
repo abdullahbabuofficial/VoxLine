@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "Operator": {
+      "title": "Operator",
+      "description": "Live radio operator presence and call-sign profile on the open frequency.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the operator."
+        },
+        "callSign": {
+          "type": "string",
+          "description": "Operator display call sign (2 to 24 characters)."
+        },
+        "photoBase64": {
+          "type": "string",
+          "description": "Compressed square JPEG/PNG/WebP data URI or empty string."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["STANDBY", "TRANSMITTING", "OFFLINE"],
+          "description": "Current live operator transceiver state."
+        },
+        "activeChannel": {
+          "type": "string",
+          "description": "Active frequency identifier (462.5625)."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last heartbeat or activity."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp when operator first joined."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest operator profile/status update."
+        }
+      },
+      "required": [
+        "userId",
+        "callSign",
+        "photoBase64",
+        "status",
+        "activeChannel",
+        "lastSeenAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChannelFloor": {
+      "title": "ChannelFloor",
+      "description": "Authoritative half-duplex floor lock state for the open frequency.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "description": "Channel identifier (open-4625625)."
+        },
+        "frequencyMhz": {
+          "type": "string",
+          "description": "Radio frequency readout in MHz (462.5625)."
+        },
+        "floorStatus": {
+          "type": "string",
+          "enum": ["IDLE", "ACTIVE"],
+          "description": "Current floor lock state."
+        },
+        "speakerUid": {
+          "type": "string",
+          "description": "UID of active speaker when floorStatus is ACTIVE, or empty string when IDLE."
+        },
+        "speakerName": {
+          "type": "string",
+          "description": "Call sign of active speaker or empty string."
+        },
+        "speakerPhoto": {
+          "type": "string",
+          "description": "Compressed avatar data URI of active speaker or empty string."
+        },
+        "activeTransmissionId": {
+          "type": "string",
+          "description": "Document ID of active transmission or empty string."
+        },
+        "floorStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when floor was locked (used for 60s safety lease)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest floor transition."
+        }
+      },
+      "required": [
+        "channelId",
+        "frequencyMhz",
+        "floorStatus",
+        "speakerUid",
+        "speakerName",
+        "speakerPhoto",
+        "activeTransmissionId",
+        "floorStartedAt",
+        "updatedAt"
+      ]
+    },
+    "Transmission": {
+      "title": "Transmission",
+      "description": "Voice transmission burst record and replayable compressed audio payload.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "description": "Parent channel ID."
+        },
+        "speakerUid": {
+          "type": "string",
+          "description": "UID of operator who transmitted."
+        },
+        "speakerName": {
+          "type": "string",
+          "description": "Call sign of operator who transmitted."
+        },
+        "speakerPhoto": {
+          "type": "string",
+          "description": "Compressed avatar data URI of speaker."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "COMPLETED"],
+          "description": "Whether the transmission is currently streaming or finalized."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Duration of the voice transmission in milliseconds."
+        },
+        "audioPreviewBase64": {
+          "type": "string",
+          "description": "Base64 IMA-ADPCM 8kHz mono audio payload for replay."
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp when transmission started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transmission completed or updated."
+        }
+      },
+      "required": [
+        "channelId",
+        "speakerUid",
+        "speakerName",
+        "speakerPhoto",
+        "status",
+        "durationMs",
+        "audioPreviewBase64",
+        "startedAt",
+        "updatedAt"
+      ]
+    },
+    "AudioChunk": {
+      "title": "AudioChunk",
+      "description": "Real-time streaming IMA-ADPCM audio frame emitted during live PTT.",
+      "type": "object",
+      "properties": {
+        "txId": {
+          "type": "string",
+          "description": "Parent transmission ID."
+        },
+        "speakerUid": {
+          "type": "string",
+          "description": "UID of the transmitting operator."
+        },
+        "seq": {
+          "type": "integer",
+          "description": "Zero-based monotonic sequence index."
+        },
+        "pcmAdpcmBase64": {
+          "type": "string",
+          "description": "Base64-encoded 8kHz IMA-ADPCM audio chunk."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of chunk emission."
+        }
+      },
+      "required": [
+        "txId",
+        "speakerUid",
+        "seq",
+        "pcmAdpcmBase64",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/operators/{operatorId}": {
+      "schema": {
+        "$ref": "#/entities/Operator"
+      },
+      "description": "Live operator presence and profile roster on the open frequency."
+    },
+    "/channels/{channelId}": {
+      "schema": {
+        "$ref": "#/entities/ChannelFloor"
+      },
+      "description": "Authoritative half-duplex floor lock state for the open frequency."
+    },
+    "/channels/{channelId}/transmissions/{txId}": {
+      "schema": {
+        "$ref": "#/entities/Transmission"
+      },
+      "description": "Voice broadcast logs and replayable audio payloads for the channel."
+    },
+    "/channels/{channelId}/transmissions/{txId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/AudioChunk"
+      },
+      "description": "Real-time streaming audio frames for an active transmission."
+    }
+  }
+}

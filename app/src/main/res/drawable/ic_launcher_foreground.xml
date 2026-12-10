@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Handset antenna -->
+    <path
+        android:fillColor="#F3F5F8"
+        android:pathData="M39,26 C39,24.9 39.9,24 41,24 C42.1,24 43,24.9 43,26 L43,39 L39,39 Z" />
+
+    <!-- Handset main chassis (centered within 66dp safe zone) -->
+    <path
+        android:fillColor="#F3F5F8"
+        android:pathData="M36,38 L60,38 C63.3,38 66,40.7 66,44 L66,76 C66,79.3 63.3,82 60,82 L36,82 C32.7,82 30,79.3 30,76 L30,44 C30,40.7 32.7,38 36,38 Z" />
+
+    <!-- Speaker grille recess -->
+    <path
+        android:fillColor="#14171D"
+        android:pathData="M37,44 L59,44 C60.1,44 61,44.9 61,46 L61,54 C61,55.1 60.1,56 59,56 L37,56 C35.9,56 35,55.1 35,54 L35,46 C35,44.9 35.9,44 37,44 Z" />
+
+    <!-- Speaker grille slots -->
+    <path
+        android:fillColor="#8B94A5"
+        android:pathData="M39,48 L57,48 L57,49.4 L39,49.4 Z M39,51.2 L57,51.2 L57,52.6 L39,52.6 Z" />
+
+    <!-- Signal-Orange PTT circular actuator -->
+    <path
+        android:fillColor="#FF5500"
+        android:pathData="M48,61 A8,8 0 1,1 47.99,61 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,65.5 A3.5,3.5 0 1,1 47.99,65.5 Z" />
+
+    <!-- Tactical RF signal waves in Signal Orange -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,45 A11,11 0 0,1 68,61"
+        android:strokeWidth="3.2"
+        android:strokeColor="#FF5500"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M73.5,39.5 A18.5,18.5 0 0,1 73.5,66.5"
+        android:strokeWidth="3.2"
+        android:strokeColor="#F59E0B"
+        android:strokeLineCap="round" />
+</vector>

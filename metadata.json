@@ -1,0 +1,6 @@
+{
+  "name": "VoxLine",
+  "description": "Precision tactical push-to-talk walkie-talkie with real-time open frequency voice channels, synthesized radio acoustics, and tactile haptics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

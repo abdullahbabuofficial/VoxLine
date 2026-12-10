@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_canvas">#FF0B0D10</color>
+    <color name="graphite_surface">#FF14171D</color>
+    <color name="signal_orange">#FFFF5500</color>
+</resources>
