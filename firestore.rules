@@ -39,6 +39,7 @@ service cloud.firestore {
              isValidImageOrEmpty(data.photoBase64) &&
              data.status in ['STANDBY', 'TRANSMITTING', 'OFFLINE'] &&
              data.activeChannel == '462.5625' &&
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 4096)) &&
              data.lastSeenAt is timestamp && data.lastSeenAt <= request.time &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -56,8 +57,18 @@ service cloud.firestore {
              data.floorStartedAt is timestamp && data.floorStartedAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time &&
              (
-               (data.floorStatus == 'IDLE' && data.speakerUid == '' && data.activeTransmissionId == '') ||
-               (data.floorStatus == 'ACTIVE' && data.speakerUid == request.auth.uid && data.speakerName.size() >= 2 && isValidId(data.activeTransmissionId))
+               // IDLE must carry no speaker identity at all (L8).
+               (data.floorStatus == 'IDLE' &&
+                data.speakerUid == '' && data.speakerName == '' && data.speakerPhoto == '' &&
+                data.activeTransmissionId == '') ||
+               // ACTIVE: the speaker is the writer, and the published name/photo must match the
+               // writer's own operator doc — no impersonation of another operator's identity (M1).
+               (data.floorStatus == 'ACTIVE' &&
+                data.speakerUid == request.auth.uid &&
+                data.speakerName.size() >= 2 &&
+                isValidId(data.activeTransmissionId) &&
+                data.speakerName == selfOperator().callSign &&
+                data.speakerPhoto == selfOperator().photoBase64)
              );
     }
 
@@ -72,6 +83,16 @@ service cloud.firestore {
              data.audioPreviewBase64 is string && data.audioPreviewBase64.size() <= 350000 &&
              data.startedAt is timestamp && data.startedAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function parentTx(channelId, txId) {
+      return get(/databases/$(database)/documents/channels/$(channelId)/transmissions/$(txId)).data;
+    }
+
+    // The writer's own operator doc — used to stop a speaker from claiming the floor under a
+    // forged call sign / photo (M1).
+    function selfOperator() {
+      return get(/databases/$(database)/documents/operators/$(request.auth.uid)).data;
     }
 
     function isValidChunk(data, txId) {
@@ -92,7 +113,7 @@ service cloud.firestore {
                        request.auth.uid == operatorId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'callSign', 'photoBase64', 'status', 'activeChannel', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'callSign', 'photoBase64', 'status', 'activeChannel', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'callSign', 'photoBase64', 'status', 'activeChannel', 'fcmToken', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
                        isValidOperator(incoming());
 
       allow update: if isSignedIn() &&
@@ -101,7 +122,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        isValidOperator(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['callSign', 'photoBase64', 'status', 'activeChannel', 'lastSeenAt', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['callSign', 'photoBase64', 'status', 'activeChannel', 'fcmToken', 'lastSeenAt', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(operatorId) && request.auth.uid == operatorId;
     }
@@ -185,7 +206,11 @@ service cloud.firestore {
                            incoming().keys().hasAll(['txId', 'speakerUid', 'seq', 'pcmAdpcmBase64', 'createdAt']) &&
                            incoming().keys().hasOnly(['txId', 'speakerUid', 'seq', 'pcmAdpcmBase64', 'createdAt']) &&
                            isValidChunk(incoming(), txId) &&
-                           get(/databases/$(database)/documents/channels/$(channelId)/transmissions/$(txId)).data.speakerUid == request.auth.uid;
+                           // The parent transmission must belong to the writer (anti-injection) AND
+                           // still be live — no chunks may be appended once it is COMPLETED (M3).
+                           // (Identical get()s within one evaluation are deduplicated to a single read.)
+                           parentTx(channelId, txId).speakerUid == request.auth.uid &&
+                           parentTx(channelId, txId).status != 'COMPLETED';
 
           allow update: if false;
           allow delete: if isSignedIn() && isValidId(channelId) && isValidId(txId) && isValidId(chunkId) && existing().speakerUid == request.auth.uid;

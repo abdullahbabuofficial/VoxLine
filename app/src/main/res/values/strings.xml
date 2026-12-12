@@ -4,8 +4,15 @@
     <string name="open_frequency_mhz">462.5625 MHz</string>
     <string name="open_frequency_label">OPEN FREQUENCY · CH 01</string>
     <string name="sign_in_headline">TACTICAL VOICE LINK</string>
-    <string name="sign_in_subheadline">Sign in with Google to enter the live open frequency with real-time presence, half-duplex floor lock, and operator sync.</string>
+    <string name="sign_in_subheadline">Pick a call sign and enter the live open frequency — real-time presence, half-duplex floor lock, and operator sync. No account required.</string>
     <string name="sign_in_google_cta">Sign in with Google</string>
+    <string name="enter_anonymous_cta">Enter the net</string>
+    <string name="sign_in_google_optional">Or sign in with Google (optional)</string>
+    <string name="entering_net">ENTERING…</string>
+    <string name="ptt_state_transmitting">Transmitting</string>
+    <string name="ptt_state_receiving">Receiving</string>
+    <string name="ptt_state_busy">Channel busy</string>
+    <string name="ptt_state_idle">Idle, ready to transmit</string>
     <string name="onboarding_title">OPERATOR CHECK-IN</string>
     <string name="onboarding_subtitle">Set your call sign and portrait to enter the shared open frequency.</string>
     <string name="call_sign_label">CALL SIGN</string>
@@ -41,4 +48,18 @@
     <string name="cd_profile_button">Open operator profile</string>
     <string name="cd_controls_button">Open radio controls</string>
     <string name="cd_replay_transmission">Play recorded voice transmission</string>
+
+    <!-- Notifications / background service -->
+    <string name="notif_channel_monitor_id" translatable="false">voxline_channel_monitor</string>
+    <string name="notif_channel_monitor_name">Open frequency monitor</string>
+    <string name="notif_channel_monitor_desc">Keeps the open frequency live so you can hear transmissions with the screen off.</string>
+    <string name="notif_channel_incoming_id" translatable="false">voxline_incoming_tx</string>
+    <string name="notif_channel_incoming_name">Incoming transmissions</string>
+    <string name="notif_channel_incoming_desc">Alerts when another operator keys up on the open frequency.</string>
+    <string name="notif_monitor_title">VoxLine · monitoring 462.5625 MHz</string>
+    <string name="notif_monitor_text">Open frequency live. You will hear transmissions even with the screen off.</string>
+    <string name="notif_incoming_title">Incoming transmission</string>
+    <string name="notif_incoming_text">%1$s is on air</string>
+    <string name="notif_incoming_text_generic">An operator is on air</string>
+    <string name="notif_action_stop">Leave frequency</string>
 </resources>

@@ -19,3 +19,10 @@ debug.keystore
 .android-preview/
 *-debug.log
 
+# Secrets — never commit. See docs/DEPLOYMENT_CHECKLIST.md.
+google-services.json
+app/google-services.json
+*.jks
+*.keystore
+keystore.properties
+

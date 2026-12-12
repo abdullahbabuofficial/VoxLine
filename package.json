@@ -1,0 +1,13 @@
+{
+  "name": "voxline-firestore-tests",
+  "private": true,
+  "description": "Firestore security-rules tests, run against the emulator (node:test).",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --only firestore --project demo-voxline \"node --test firestore.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.0.0",
+    "firebase-tools": "^13.29.0"
+  }
+}
